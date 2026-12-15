@@ -77,7 +77,7 @@ There are two tab modes. Select the default mode in the extension popup (default
 
 On macOS, Firefox can come to the front when it opens the agent window, even if it was in the background. If Firefox had the focus, Fox Pilot gives the focus back to your window. Use the `group` mode to never open a window.
 
-To use a different mode for one command, add `--tab-mode window` or `--tab-mode group`. The mode applies when Fox Pilot opens a new agent tab. If you close the agent tab, its window or its group, the next command opens a new one.
+To use a different mode for one command, add `--tab-mode window` or `--tab-mode group`. The mode applies when Fox Pilot opens a new agent tab. If you close the agent tab, its window or its group, commands fail with `TAB_GONE` until `open` or `tab new` opens a new agent tab.
 
 ```bash
 fox-pilot open example.com --tab-mode group
@@ -185,6 +185,21 @@ fox-pilot tab close                  # Close the agent tab
 fox-pilot tab close 42               # Close tab with ID 42
 ```
 
+#### Sessions
+
+Each client works in a session, and each session has its own agent tab. Several agents can use the same Firefox at the same time: a session cannot act on the agent tab of another session (error `TAB_LOCKED`).
+
+CLI invocations use the session `cli` by default, so they share one agent tab. Give each agent its own session name with `--session` or `FOX_PILOT_SESSION`:
+
+```bash
+fox-pilot --session agent-1 open example.com
+FOX_PILOT_SESSION=agent-2 fox-pilot open example.org
+fox-pilot session                    # Show the session and its agent tab
+fox-pilot session release            # Release the session (the tab stays open)
+```
+
+If you close the agent tab of a session, its commands fail with `TAB_GONE` until `open` or `tab new` opens a new tab. When the last client of a session disconnects, the tab stays open and is no longer locked. The next client with the same session name gets the tab back.
+
 #### JavaScript Execution
 
 ```bash
@@ -199,6 +214,7 @@ fox-pilot eval "window.scrollY"
 | `--json` | Output results as JSON |
 | `--tab-mode <window\|group>` | Where to open the agent tab for this command (default: popup setting) |
 | `--tab-id <id>` | Run the command in this tab, not in the agent tab |
+| `--session <name>` | Session name (default: `FOX_PILOT_SESSION` or `cli`) |
 | `--help` | Show help |
 | `--version` | Show version |
 

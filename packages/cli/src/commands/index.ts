@@ -42,6 +42,9 @@ import { find } from './find.ts';
 // Tab Management
 import { tab } from './tab.ts';
 
+// Session
+import { session } from './session.ts';
+
 // JavaScript Evaluation
 import { evaluate } from './eval.ts';
 
@@ -92,6 +95,9 @@ export const commands: Record<string, CommandHandler> = {
 
   // Tab Management
   tab,
+
+  // Session
+  session,
 
   // JavaScript Evaluation
   eval: evaluate,

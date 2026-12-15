@@ -151,6 +151,19 @@ fox-pilot get title --tab-id 42    # Run one command in another tab
 
 Tab modes (`--tab-mode`, default from the extension popup): `window` opens the agent tab in a separate unfocused window; `group` opens it as a background tab in a "Fox Pilot" tab group of the user's window.
 
+### Sessions
+
+Each session has its own agent tab. Use a session name per agent when several agents share the browser:
+
+```bash
+export FOX_PILOT_SESSION=my-agent  # Or: fox-pilot --session my-agent <command>
+fox-pilot session                  # Show the session and its agent tab
+fox-pilot session release          # Release the session (the tab stays open)
+```
+
+- `TAB_LOCKED`: the tab is the agent tab of another session. Do not use it.
+- `TAB_GONE`: the agent tab was closed. Run `fox-pilot open <url>` to open a new one.
+
 ### JavaScript Execution
 
 ```bash
@@ -231,6 +244,7 @@ fox-pilot snapshot -i
 | `--json`           | JSON output (for parsing) |
 | `--tab-mode <mode>`| `window` or `group` (agent tab) |
 | `--tab-id <id>`    | Target this tab, not the agent tab |
+| `--session <name>` | Session name (own agent tab) |
 | `-f, --full`       | Full page screenshot      |
 | `-i, --interactive`| Interactive elements only |
 | `-c, --compact`    | Compact snapshot          |

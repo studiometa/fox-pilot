@@ -49,6 +49,7 @@ const cliOptions = {
   url: { type: 'string' as const },
   'tab-mode': { type: 'string' as const },
   'tab-id': { type: 'string' as const },
+  session: { type: 'string' as const },
 };
 
 const TAB_MODES: readonly TabMode[] = ['window', 'group'];
