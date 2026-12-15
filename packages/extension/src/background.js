@@ -592,7 +592,7 @@ async function waitForLoadState({ state = 'load', timeout, ...target } = {}) {
     await executeInContentScript(
       'waitForNetworkIdle',
       { timeout: Math.max(deadline - Date.now(), 0) },
-      { tabId: tab.id }
+      { ...target, tabId: tab.id }
     );
   }
 
