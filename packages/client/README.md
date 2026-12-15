@@ -258,7 +258,7 @@ await client.wait(ms: number): Promise<{ success: boolean }>
 - `waitForSelector` states: `visible` (default), `hidden` (not visible or not in the page), `attached`, `detached`. For `visible` and `attached`, the result has a `ref`.
 - `waitForUrl` patterns: a glob when the string contains `*` (`**` matches all characters, `*` all characters except `/`, full match), a `RegExp`, else a part of the URL. After the match, it waits for `waitUntil` (default `load`).
 - `waitForLoadState` states: `load` (default), `domcontentloaded`, `networkidle` (no new resource for 500 ms after the load; requests that are still pending are not seen).
-- `waitForFunction` code: an expression (`"window.appReady"`), a function (`"() => window.items.length > 3"`) or a function body with `return`. The result has the truthy value. An exception throws `EVAL_ERROR`.
+- `waitForFunction` code: an expression (`"window.appReady"`), a function (`"() => window.items.length > 3"`) or a function body with `return`. The code sees the globals of the page scripts. The result has the truthy value; a DOM node becomes a short description such as `"<button#submit>"`. An exception throws `EVAL_ERROR`.
 - All waits throw `TIMEOUT` after `timeout` ms (default 30000). The client waits for the response a little longer than `timeout`, so long waits work.
 
 ### Events
