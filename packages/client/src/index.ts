@@ -310,12 +310,25 @@ const REQUEST_TIMEOUT_MARGIN = 6000;
  * send its own timeout error first.
  */
 export function getRequestTimeout(params: object = {}): number {
-  const { timeout, ms } = params as { timeout?: unknown; ms?: unknown };
+  return Math.max(DEFAULT_REQUEST_TIMEOUT, getCommandDuration(params)) + REQUEST_TIMEOUT_MARGIN;
+}
+
+/**
+ * Time in ms that a command can take: its `timeout` (or `ms`) param, else
+ * the default time. A batch can take the sum of the times of its commands.
+ */
+function getCommandDuration(params: object): number {
+  const { timeout, ms, commands } = params as { timeout?: unknown; ms?: unknown; commands?: unknown };
+  if (Array.isArray(commands)) {
+    return commands.reduce<number>((total, command) => {
+      const commandParams = (command as { params?: unknown } | null)?.params;
+      return total + getCommandDuration(commandParams && typeof commandParams === 'object' ? commandParams : {});
+    }, 0);
+  }
   const durations = [timeout, ms].filter(
     (value): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0
   );
-  const duration = durations.length ? Math.max(...durations) : DEFAULT_REQUEST_TIMEOUT;
-  return Math.max(DEFAULT_REQUEST_TIMEOUT, duration) + REQUEST_TIMEOUT_MARGIN;
+  return durations.length ? Math.max(...durations) : DEFAULT_REQUEST_TIMEOUT;
 }
 
 /**

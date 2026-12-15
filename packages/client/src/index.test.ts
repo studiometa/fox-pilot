@@ -1069,6 +1069,19 @@ describe('FoxPilotClient', () => {
       expect(getRequestTimeout({ ms: 45000 })).toBe(51000);
       expect(getRequestTimeout({ timeout: 2000 })).toBe(36000);
     });
+
+    it('should use the sum of the durations of the commands of a batch', () => {
+      expect(getRequestTimeout({ commands: [] })).toBe(36000);
+      expect(
+        getRequestTimeout({
+          commands: [
+            { method: 'navigate', params: { url: 'https://example.com' } },
+            { method: 'wait', params: { ms: 5000 } },
+            { method: 'getTitle' },
+          ],
+        })
+      ).toBe(71000);
+    });
   });
 
   describe('serializeUrlPattern', () => {

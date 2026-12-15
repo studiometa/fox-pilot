@@ -375,8 +375,9 @@ const { success, results } = await client.batch([
 
 - A failed command does not reject the promise: its entry has `success: false` and an `error` (`{ code, message }`). `success` is `true` only when all commands succeed.
 - With `stopOnError: true`, the commands after the first failure do not run: their entries have `skipped: true`.
-- The batch `tabId` (or the client default) applies to each command that does not set its own `tabId` in its params.
-- A batch cannot contain a batch. The whole batch must end within the request timeout (30 seconds).
+- The commands run in the session of the client, like commands sent alone: the agent tab of the session, `TAB_LOCKED` for the tab of another session, `TAB_GONE` when the session tab was closed.
+- The batch `tabId`, `tabMode`, `container` and `frameId` (or the client defaults) apply to each command that does not set its own in its params.
+- A batch cannot contain a batch. The client waits for the batch as long as the sum of the durations of its commands (the `timeout` or `ms` of each command, else 30 seconds).
 
 ### Events
 

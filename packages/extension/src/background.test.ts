@@ -2151,6 +2151,60 @@ describe('background batch', () => {
     expect(env.browser.windows.create).not.toHaveBeenCalled();
   });
 
+  it('runs the commands in the agent tab of the session of the batch', async () => {
+    await env.runAs('a', 'newTab');
+    const tabA = (await env.runAs('a', 'getConfig')).agentTabId;
+
+    const result = await env.runAs('b', 'batch', {
+      commands: [
+        { method: 'getUrl' },
+        // A command cannot choose another session
+        { method: 'getConfig', params: { session: 'a' } },
+      ],
+    });
+
+    const tabB = (await env.runAs('b', 'getConfig')).agentTabId;
+    expect(tabB).not.toBeNull();
+    expect(tabB).not.toBe(tabA);
+    expect(result.results[1].result).toMatchObject({ session: 'b', agentTabId: tabB });
+  });
+
+  it('fails with TAB_LOCKED for the tab of another session', async () => {
+    const { tabId } = await env.runAs('a', 'newTab');
+
+    const result = await env.runAs('b', 'batch', {
+      commands: [{ method: 'click', params: { selector: '#a', tabId } }],
+    });
+
+    expect(result.results[0]).toMatchObject({ success: false, error: { code: 'TAB_LOCKED' } });
+    expect(env.browser.tabs.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('fails with TAB_GONE when the agent tab of the session was closed', async () => {
+    const { tabId } = await env.runAs('a', 'newTab');
+    await env.browser.tabs.remove(tabId);
+
+    const result = await env.runAs('a', 'batch', {
+      commands: [{ method: 'getUrl' }, { method: 'navigate', params: { url: 'https://example.com' } }],
+    });
+
+    expect(result.results[0]).toMatchObject({ success: false, error: { code: 'TAB_GONE' } });
+    expect(result.results[1]).toMatchObject({ success: true });
+  });
+
+  it('applies the batch frameId and container to its commands', async () => {
+    await env.run('batch', {
+      tabId: 1,
+      frameId: 0,
+      container: 'default',
+      commands: [{ method: 'click', params: { selector: '#a' } }],
+    });
+
+    expect(env.browser.tabs.sendMessage).toHaveBeenCalledWith(
+      1, { action: 'click', params: { selector: '#a' }, refBase: 1 }, { frameId: 0 }
+    );
+  });
+
   it('rejects nested batches and commands without a method', async () => {
     const result = await env.run('batch', {
       commands: [{ method: 'batch', params: { commands: [] } }, {}],
