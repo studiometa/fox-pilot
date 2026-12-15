@@ -383,6 +383,53 @@ describe('FoxPilotClient', () => {
       mockWsInstance!.receiveMessage({ id: sent.id, success: true, result: { success: true } });
       await promise;
     });
+
+    it('click() should send the force and timeout options', async () => {
+      const promise = client.click('#button', { force: true, timeout: 500 });
+
+      await vi.waitFor(() => expect(mockWsInstance!.sentMessages.length).toBeGreaterThan(1));
+
+      const sent = JSON.parse(mockWsInstance!.sentMessages[1]!);
+      expect(sent.params).toEqual({ selector: '#button', force: true, timeout: 500 });
+
+      mockWsInstance!.receiveMessage({ id: sent.id, success: true, result: { success: true } });
+      await promise;
+    });
+
+    it('select() should send the value and the action options', async () => {
+      const promise = client.select('#country', 'France', { timeout: 100 });
+
+      await vi.waitFor(() => expect(mockWsInstance!.sentMessages.length).toBeGreaterThan(1));
+
+      const sent = JSON.parse(mockWsInstance!.sentMessages[1]!);
+      expect(sent.method).toBe('select');
+      expect(sent.params).toEqual({ selector: '#country', value: 'France', timeout: 100 });
+
+      mockWsInstance!.receiveMessage({
+        id: sent.id,
+        success: true,
+        result: { success: true, selectedValue: 'fr', selectedText: 'France' },
+      });
+      await promise;
+    });
+
+    it('should reject with the actionability error code', async () => {
+      const promise = client.click('#button');
+
+      await vi.waitFor(() => expect(mockWsInstance!.sentMessages.length).toBeGreaterThan(1));
+
+      const sent = JSON.parse(mockWsInstance!.sentMessages[1]!);
+      mockWsInstance!.receiveMessage({
+        id: sent.id,
+        success: false,
+        error: { code: 'ELEMENT_COVERED', message: 'Element button is covered by div.overlay' },
+      });
+
+      await expect(promise).rejects.toMatchObject({
+        code: 'ELEMENT_COVERED',
+        message: 'Element button is covered by div.overlay',
+      });
+    });
   });
 
   describe('data extraction methods', () => {

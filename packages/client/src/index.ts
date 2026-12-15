@@ -128,6 +128,45 @@ export interface TabTargetOptions {
   tabId?: number;
 }
 
+/**
+ * Options of the actions click, dblclick, type, fill, select, check, uncheck
+ * and hover.
+ *
+ * Before the action, the extension scrolls the element into view and checks
+ * that it is visible, enabled (except for hover) and not covered by another
+ * element. It retries these checks until `timeout`, then fails with one of
+ * the {@link ActionErrorCode} codes.
+ */
+export interface ActionOptions extends TabTargetOptions {
+  /** Skip the actionability checks (default: false) */
+  force?: boolean;
+  /** Time in ms to wait for the element to become actionable (default: 2000) */
+  timeout?: number;
+}
+
+/**
+ * Stable error codes of the actions (`error.code`)
+ */
+export type ActionErrorCode =
+  /** No element matches the selector or the ref */
+  | 'ELEMENT_NOT_FOUND'
+  /** The element of a ref is no longer in the page */
+  | 'ELEMENT_DETACHED'
+  /** The element has no size, is `display: none` or `visibility: hidden` */
+  | 'ELEMENT_NOT_VISIBLE'
+  /** The element (or the option) is disabled */
+  | 'ELEMENT_DISABLED'
+  /** Another element receives the click at the center of the element */
+  | 'ELEMENT_COVERED'
+  /** The element does not accept text (fill, type) or is read-only */
+  | 'NOT_EDITABLE'
+  /** The input rejects the value, for example text in a number input */
+  | 'INVALID_VALUE'
+  /** Wrong element kind, for example select on an input */
+  | 'INVALID_ELEMENT'
+  /** check or uncheck clicked the element, but its state did not change */
+  | 'STATE_NOT_CHANGED';
+
 export interface AgentConfig {
   tabMode: TabMode;
   defaultTabMode: TabMode;
@@ -201,7 +240,7 @@ interface ResponseMessage {
   error?: { code?: string; message?: string };
 }
 
-interface FoxPilotError extends Error {
+export interface FoxPilotError extends Error {
   code?: string;
 }
 
@@ -499,11 +538,11 @@ export class FoxPilotClient {
     return this.send('query', { selector, ...options });
   }
 
-  async click(selector: string, options: TabTargetOptions = {}): Promise<{ success: boolean }> {
+  async click(selector: string, options: ActionOptions = {}): Promise<{ success: boolean }> {
     return this.send('click', { selector, ...options });
   }
 
-  async type(selector: string, text: string, options: TabTargetOptions = {}): Promise<{ success: boolean }> {
+  async type(selector: string, text: string, options: ActionOptions = {}): Promise<{ success: boolean }> {
     return this.send('type', { selector, text, ...options });
   }
 
@@ -515,11 +554,11 @@ export class FoxPilotClient {
     return this.send('scroll', { selector, ...options });
   }
 
-  async hover(selector: string, options: TabTargetOptions = {}): Promise<{ success: boolean }> {
+  async hover(selector: string, options: ActionOptions = {}): Promise<{ success: boolean }> {
     return this.send('hover', { selector, ...options });
   }
 
-  async fill(selector: string, text: string, options: TabTargetOptions = {}): Promise<{ success: boolean }> {
+  async fill(selector: string, text: string, options: ActionOptions = {}): Promise<{ success: boolean }> {
     return this.send('fill', { selector, text, ...options });
   }
 
@@ -527,15 +566,18 @@ export class FoxPilotClient {
     return this.send('press', { key, selector, ...options });
   }
 
-  async select(selector: string, value: string, options: TabTargetOptions = {}): Promise<{ success: boolean; selectedValue: string; selectedText: string }> {
+  /**
+   * Select an option by value, or by visible text when no option has this value
+   */
+  async select(selector: string, value: string, options: ActionOptions = {}): Promise<{ success: boolean; selectedValue: string; selectedText: string }> {
     return this.send('select', { selector, value, ...options });
   }
 
-  async check(selector: string, options: TabTargetOptions = {}): Promise<{ success: boolean; checked: boolean }> {
+  async check(selector: string, options: ActionOptions = {}): Promise<{ success: boolean; checked: boolean }> {
     return this.send('check', { selector, ...options });
   }
 
-  async uncheck(selector: string, options: TabTargetOptions = {}): Promise<{ success: boolean; checked: boolean }> {
+  async uncheck(selector: string, options: ActionOptions = {}): Promise<{ success: boolean; checked: boolean }> {
     return this.send('uncheck', { selector, ...options });
   }
 
