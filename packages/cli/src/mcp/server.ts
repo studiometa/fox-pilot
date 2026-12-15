@@ -12,6 +12,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { FoxPilotClient } from '@fox-pilot/client';
+import type { ClientOptions } from '@fox-pilot/client';
 import { tools, errorResult } from './tools.ts';
 
 export const MCP_INSTRUCTIONS = [
@@ -123,9 +124,11 @@ export function createMcpServer(provider: ClientProvider, version: string): McpS
 
 /**
  * Start the MCP server on stdio. Resolve when the client closes the stream.
+ * @param options - Options of the Fox Pilot client: session name, tab mode,
+ *   container...
  */
-export async function startMcpServer(version: string): Promise<void> {
-  const provider = new ClientProvider();
+export async function startMcpServer(version: string, options: ClientOptions = {}): Promise<void> {
+  const provider = new ClientProvider(() => new FoxPilotClient(options));
   const server = createMcpServer(provider, version);
   const transport = new StdioServerTransport();
 
@@ -136,7 +139,8 @@ export async function startMcpServer(version: string): Promise<void> {
   });
 
   await server.connect(transport);
-  console.error(`[Fox Pilot] MCP server ${version} running on stdio`);
+  const session = options.session ? ` (session: ${options.session})` : '';
+  console.error(`[Fox Pilot] MCP server ${version} running on stdio${session}`);
 
   await closed;
   provider.reset();

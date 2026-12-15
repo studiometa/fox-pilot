@@ -246,7 +246,8 @@ Method names are the client method names (`navigate`, `click`, `fill`, `getText`
 When your agent supports MCP, you can use the same commands as MCP tools instead of shell commands:
 
 ```bash
-fox-pilot mcp                       # Start the MCP server on stdio
+fox-pilot mcp                       # Start the MCP server on stdio (session "mcp")
+fox-pilot mcp --session my-agent --container temporary   # Global options work too
 claude mcp add fox-pilot -- fox-pilot mcp   # Register it in Claude Code
 ```
 

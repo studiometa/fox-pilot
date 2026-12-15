@@ -35,7 +35,7 @@ if (nodeVersion < MIN_NODE_VERSION) {
 import { parseArgs, parseGlobalOptions } from './args.ts';
 import { commands } from './commands/index.ts';
 import { configureClient, disconnect } from './client.ts';
-import { resolveSessionName } from './session.ts';
+import { getDefaultSessionName, resolveSessionName } from './session.ts';
 import { setOutputJson, error, formatError } from './output.ts';
 
 // =============================================================================
@@ -48,14 +48,18 @@ async function main(): Promise<void> {
 
   setOutputJson(Boolean(flags.json));
 
+  const command = args[0];
+  const commandArgs = args.slice(1);
+
+  // The global options apply to all commands, the MCP server included
   try {
-    configureClient({ ...parseGlobalOptions(flags), session: resolveSessionName(flags.session) });
+    configureClient({
+      ...parseGlobalOptions(flags),
+      session: resolveSessionName(flags.session, undefined, getDefaultSessionName(command)),
+    });
   } catch (err) {
     error(err instanceof Error ? err.message : 'Invalid options');
   }
-
-  const command = args[0];
-  const commandArgs = args.slice(1);
 
   if (!command || command === 'help' || flags.help) {
     await commands.help?.([], {});
