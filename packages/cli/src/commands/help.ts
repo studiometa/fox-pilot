@@ -123,6 +123,8 @@ CONSOLE & ERRORS:
 
 AGENTS:
   mcp                           Start an MCP server on stdio
+  skills                        Print the agent skill (SKILL.md)
+    --path                      Print the path of SKILL.md
 
 INSTALLATION:
   install                       Install native messaging host

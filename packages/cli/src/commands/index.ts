@@ -62,6 +62,7 @@ import { batch } from './batch.ts';
 
 // Agent Integration
 import { mcp } from './mcp.ts';
+import { skills } from './skills.ts';
 
 // Installation
 import { install, uninstall } from './install.ts';
@@ -132,6 +133,7 @@ export const commands: Record<string, CommandHandler> = {
 
   // Agent Integration
   mcp,
+  skills,
 
   // Installation
   install,
