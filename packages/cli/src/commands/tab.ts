@@ -31,14 +31,14 @@ export async function tab(args: string[]): Promise<void> {
       break;
     }
     case 'close': {
-      const tabId = args[1] ? parseInt(args[1]) : undefined;
+      const tabId = args[1] ? Number.parseInt(args[1]) : undefined;
       await client.closeTab(tabId);
       success('Closed tab');
       break;
     }
     default: {
-      const index = parseInt(subcommand);
-      if (isNaN(index)) {
+      const index = Number.parseInt(subcommand);
+      if (Number.isNaN(index)) {
         error('Usage: fox-pilot tab [new|close|<index>]');
       }
       const tabs = await client.getTabs();

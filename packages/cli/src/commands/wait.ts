@@ -27,8 +27,8 @@ export async function wait(args: string[], flags: Flags): Promise<void> {
       await new Promise((r) => setTimeout(r, 100));
     }
     error(`Timeout waiting for URL: ${pattern}`);
-  } else if (arg && !isNaN(Number(arg))) {
-    await client.wait(parseInt(arg));
+  } else if (arg && !Number.isNaN(Number(arg))) {
+    await client.wait(Number.parseInt(arg));
     success(`Waited ${arg}ms`);
   } else if (arg) {
     await client.waitForSelector(arg);
