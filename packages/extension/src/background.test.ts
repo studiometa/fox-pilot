@@ -188,7 +188,10 @@ function loadBackground(options: Parameters<typeof createBrowser>[0] = {}) {
   });
   runInContext(source, context);
   const run = (method: string, params: object = {}) => context.executeCommand(method, params);
-  return { ...mock, run };
+  const runAs = (session: string, method: string, params: object = {}) =>
+    context.executeCommand(method, params, session);
+  const port = () => mock.browser.runtime.connectNative.mock.results[0].value;
+  return { ...mock, context, run, runAs, port };
 }
 
 describe('background agent tab', () => {
@@ -491,6 +494,211 @@ describe('background agent tab', () => {
     it('closeTab fails when there is no agent tab', async () => {
       await expect(env.run('closeTab')).rejects.toMatchObject({ code: 'NO_AGENT_TAB' });
       expect(env.browser.tabs.remove).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe('background sessions', () => {
+  let env: ReturnType<typeof loadBackground>;
+
+  beforeEach(() => {
+    env = loadBackground();
+  });
+
+  it('gives each session its own agent tab', async () => {
+    await env.runAs('a', 'navigate', { url: 'https://a.example' });
+    await env.runAs('b', 'navigate', { url: 'https://b.example' });
+
+    const a = await env.runAs('a', 'getConfig');
+    const b = await env.runAs('b', 'getConfig');
+
+    expect(a.session).toBe('a');
+    expect(b.session).toBe('b');
+    expect(a.agentTabId).not.toBeNull();
+    expect(b.agentTabId).not.toBeNull();
+    expect(a.agentTabId).not.toBe(b.agentTabId);
+    expect(env.tabs.get(a.agentTabId)!.url).toBe('https://a.example');
+    expect(env.tabs.get(b.agentTabId)!.url).toBe('https://b.example');
+    // Both tabs open in the same agent window
+    expect(env.browser.windows.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses the session of the message, not the session param of the client', async () => {
+    await env.runAs('a', 'newTab');
+    const result = await env.runAs('b', 'getConfig', { session: 'a' });
+    expect(result.session).toBe('b');
+    expect(result.agentTabId).toBeNull();
+  });
+
+  it('passes the session of native messages to the commands', async () => {
+    await env.context.handleNativeMessage({ id: '7', method: 'getConfig', session: 'named' });
+
+    expect(env.port().postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ id: '7', success: true, result: expect.objectContaining({ session: 'named' }) })
+    );
+  });
+
+  it('uses the default session for messages without a session', async () => {
+    expect((await env.run('getConfig')).session).toBe('default');
+  });
+
+  describe('tab lock', () => {
+    let tabA: number;
+
+    beforeEach(async () => {
+      tabA = (await env.runAs('a', 'newTab')).tabId;
+    });
+
+    it('fails with TAB_LOCKED when a session targets the tab of another session', async () => {
+      await expect(env.runAs('b', 'click', { selector: '#x', tabId: tabA })).rejects.toMatchObject({
+        code: 'TAB_LOCKED',
+      });
+      await expect(env.runAs('b', 'navigate', { url: 'https://b.example', tabId: tabA })).rejects.toMatchObject({
+        code: 'TAB_LOCKED',
+      });
+      expect(env.browser.tabs.sendMessage).not.toHaveBeenCalled();
+      expect(env.browser.tabs.update).not.toHaveBeenCalled();
+    });
+
+    it('fails with TAB_LOCKED on switchTab and closeTab', async () => {
+      await expect(env.runAs('b', 'switchTab', { tabId: tabA })).rejects.toMatchObject({ code: 'TAB_LOCKED' });
+      await expect(env.runAs('b', 'closeTab', { tabId: tabA })).rejects.toMatchObject({ code: 'TAB_LOCKED' });
+      expect(env.browser.tabs.remove).not.toHaveBeenCalled();
+      expect((await env.runAs('a', 'getConfig')).agentTabId).toBe(tabA);
+    });
+
+    it('lets sessions target tabs that no session owns', async () => {
+      await env.runAs('a', 'getUrl', { tabId: 1 });
+      await expect(env.runAs('b', 'getUrl', { tabId: 1 })).resolves.toEqual({ url: 'https://user.example' });
+    });
+
+    it('getTabs marks the own tab and the locked tabs', async () => {
+      const tabB = (await env.runAs('b', 'newTab')).tabId;
+
+      const tabs = await env.runAs('b', 'getTabs');
+      const find = (id: number) => tabs.find((t: { id: number }) => t.id === id);
+
+      expect(find(tabB)).toMatchObject({ agent: true, locked: false });
+      expect(find(tabA)).toMatchObject({ agent: false, locked: true });
+      expect(find(1)).toMatchObject({ agent: false, locked: false });
+    });
+  });
+
+  describe('closed session tab', () => {
+    it('fails with TAB_GONE instead of acting on another tab', async () => {
+      await env.runAs('a', 'navigate', { url: 'https://a.example' });
+      await env.runAs('b', 'navigate', { url: 'https://b.example' });
+      const { agentTabId } = await env.runAs('a', 'getConfig');
+      const createdTabs = env.browser.windows.create.mock.calls.length + env.browser.tabs.create.mock.calls.length;
+
+      await env.browser.tabs.remove(agentTabId);
+
+      await expect(env.runAs('a', 'click', { selector: '#x' })).rejects.toMatchObject({ code: 'TAB_GONE' });
+      await expect(env.runAs('a', 'getUrl')).rejects.toMatchObject({ code: 'TAB_GONE' });
+      expect(env.browser.tabs.sendMessage).not.toHaveBeenCalled();
+      expect(env.browser.windows.create.mock.calls.length + env.browser.tabs.create.mock.calls.length).toBe(
+        createdTabs
+      );
+      // The other session is not affected
+      expect((await env.runAs('b', 'getUrl')).url).toBe('https://b.example');
+    });
+
+    it('opens a new tab on navigate', async () => {
+      const first = (await env.runAs('a', 'newTab')).tabId;
+      await env.browser.tabs.remove(first);
+
+      await env.runAs('a', 'navigate', { url: 'https://a.example' });
+
+      const { agentTabId } = await env.runAs('a', 'getConfig');
+      expect(agentTabId).not.toBe(first);
+      expect(env.tabs.get(agentTabId)!.url).toBe('https://a.example');
+      await expect(env.runAs('a', 'getUrl')).resolves.toEqual({ url: 'https://a.example' });
+    });
+
+    it('opens a new tab on newTab', async () => {
+      const first = (await env.runAs('a', 'newTab')).tabId;
+      await env.browser.tabs.remove(first);
+
+      const { tabId } = await env.runAs('a', 'newTab');
+
+      expect(tabId).not.toBe(first);
+      await expect(env.runAs('a', 'getUrl')).resolves.toEqual({ url: 'about:blank' });
+    });
+
+    it('opens a new tab after the session closes its own tab', async () => {
+      const first = (await env.runAs('a', 'newTab')).tabId;
+      await env.runAs('a', 'closeTab');
+
+      await env.runAs('a', 'getUrl');
+
+      const { agentTabId } = await env.runAs('a', 'getConfig');
+      expect(agentTabId).not.toBeNull();
+      expect(agentTabId).not.toBe(first);
+    });
+
+    it('fails with TAB_GONE when the agent window is closed', async () => {
+      await env.runAs('a', 'newTab');
+      const { agentWindowId } = await env.runAs('a', 'getConfig');
+
+      env.closeWindow(agentWindowId);
+
+      await expect(env.runAs('a', 'getTitle')).rejects.toMatchObject({ code: 'TAB_GONE' });
+    });
+  });
+
+  describe('release', () => {
+    let tabA: number;
+
+    beforeEach(async () => {
+      tabA = (await env.runAs('a', 'newTab')).tabId;
+    });
+
+    it('keeps the tab open and unlocks it', async () => {
+      await env.runAs('a', 'releaseSession', { forget: true });
+
+      expect(env.tabs.has(tabA)).toBe(true);
+      await expect(env.runAs('b', 'getUrl', { tabId: tabA })).resolves.toEqual({ url: 'about:blank' });
+    });
+
+    it('forgets the tab of a forgotten session', async () => {
+      await env.runAs('a', 'releaseSession', { forget: true });
+
+      const { tabId } = await env.runAs('a', 'newTab');
+      expect(tabId).not.toBe(tabA);
+      expect((await env.runAs('a', 'getConfig')).agentTabId).toBe(tabId);
+    });
+
+    it('gives the tab back to a named session on its next command', async () => {
+      await env.runAs('a', 'releaseSession', { forget: false });
+      await env.runAs('b', 'getUrl', { tabId: tabA });
+
+      await env.runAs('a', 'getUrl');
+
+      expect((await env.runAs('a', 'getConfig')).agentTabId).toBe(tabA);
+      await expect(env.runAs('b', 'getUrl', { tabId: tabA })).rejects.toMatchObject({ code: 'TAB_LOCKED' });
+    });
+
+    it('lets another session take the tab of a released session', async () => {
+      await env.runAs('a', 'releaseSession', { forget: false });
+
+      await env.runAs('b', 'switchTab', { tabId: tabA });
+
+      expect((await env.runAs('b', 'getConfig')).agentTabId).toBe(tabA);
+      await expect(env.runAs('a', 'getUrl')).rejects.toMatchObject({ code: 'TAB_GONE' });
+    });
+
+    it('releases all sessions when the native host disconnects', async () => {
+      await env.runAs('anonymous:1234', 'newTab');
+      const anonymousTab = (await env.runAs('anonymous:1234', 'getConfig')).agentTabId;
+
+      env.port().onDisconnect.emit({});
+
+      // Named session: unlocked, but keeps its tab
+      await expect(env.runAs('b', 'getUrl', { tabId: tabA })).resolves.toBeDefined();
+      expect((await env.runAs('a', 'getConfig')).agentTabId).toBe(tabA);
+      // Anonymous session: forgotten
+      await expect(env.runAs('b', 'getUrl', { tabId: anonymousTab })).resolves.toBeDefined();
+      expect((await env.runAs('anonymous:1234', 'getConfig')).agentTabId).toBeNull();
     });
   });
 });

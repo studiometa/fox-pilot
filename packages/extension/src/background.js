@@ -26,14 +26,45 @@ const TAB_MODE_STORAGE_KEY = 'agentTabMode';
 const AGENT_GROUP_TITLE = 'Fox Pilot';
 const AGENT_GROUP_COLOR = 'orange';
 
-/** ID of the tab that the agent controls */
-let agentTabId = null;
+// ============================================================================
+// Sessions
+// ============================================================================
+
+/**
+ * Each client of the native host works in a session, sent with each message.
+ * Each session has its own agent tab, created with the tab mode logic below.
+ *
+ * - Tab lock: a session cannot act on the tab of another connected session
+ *   (error TAB_LOCKED).
+ * - When the tab of a session is closed, commands fail with TAB_GONE instead
+ *   of acting on another tab. navigate and newTab open a new tab.
+ * - When its last client disconnects, the native host releases the session:
+ *   the tab stays open and is no longer locked. Anonymous sessions are
+ *   forgotten. Named sessions keep their tab for their next client.
+ */
+
+/** Session of messages without a session (older native host) */
+const DEFAULT_SESSION = 'default';
+/** Prefix of anonymous session IDs, given by the native host */
+const ANONYMOUS_SESSION_PREFIX = 'anonymous:';
+
+/**
+ * @typedef {object} Session
+ * @property {string} id
+ * @property {number | null} tabId - ID of the agent tab of the session
+ * @property {boolean} tabGone - True when the agent tab was closed
+ * @property {boolean} active - False when the session is released
+ * @property {Promise<browser.tabs.Tab> | null} tabPromise - Pending agent tab
+ *   creation, so that parallel commands share one tab
+ */
+
+/** @type {Map<string, Session>} */
+const sessions = new Map();
+
 /** ID of the window that holds agent tabs in "window" mode */
 let agentWindowId = null;
 /** ID of the tab group that holds agent tabs in "group" mode */
 let agentGroupId = null;
-/** Pending agent tab creation, so that parallel commands share one tab */
-let agentTabPromise = null;
 /** Focus order of the windows (higher is more recent), to find the user's window */
 const windowFocusOrder = new Map();
 let windowFocusCount = 0;
@@ -55,6 +86,7 @@ function connectToNativeHost() {
       }
       isConnected = false;
       nativePort = null;
+      releaseAllSessions();
 
       // Attempt reconnection after delay
       setTimeout(connectToNativeHost, 5000);
@@ -73,10 +105,10 @@ function connectToNativeHost() {
  * @param {object} message
  */
 async function handleNativeMessage(message) {
-  const { id, method, params = {} } = message;
+  const { id, method, params = {}, session } = message;
 
   try {
-    const result = await executeCommand(method, params);
+    const result = await executeCommand(method, params, session);
     sendToNativeHost({ id, success: true, result });
   } catch (error) {
     sendToNativeHost({
@@ -104,9 +136,10 @@ function sendToNativeHost(message) {
  * Execute a browser command
  * @param {string} method
  * @param {object} params
+ * @param {string} [sessionId] - Session of the client
  * @returns {Promise<any>}
  */
-async function executeCommand(method, params) {
+async function executeCommand(method, params, sessionId) {
   const commands = {
     // Navigation
     navigate,
@@ -118,6 +151,7 @@ async function executeCommand(method, params) {
     newTab,
     closeTab,
     getConfig,
+    releaseSession,
 
     // Snapshot
     snapshot,
@@ -176,7 +210,13 @@ async function executeCommand(method, params) {
     throw error;
   }
 
-  return handler(params);
+  const session = getSession(sessionId);
+  if (method !== 'releaseSession') {
+    session.active = true;
+  }
+
+  // The session always comes from the message, never from the client params
+  return handler({ ...params, session: session.id });
 }
 
 // ============================================================================
@@ -184,7 +224,8 @@ async function executeCommand(method, params) {
 // ============================================================================
 
 async function navigate({ url, ...target }) {
-  const tab = await getTargetTab(target);
+  // navigate opens a new tab when the session tab was closed
+  const tab = await getTargetTab(target, { recreate: true });
   await browser.tabs.update(tab.id, { url });
   return { success: true, tabId: tab.id };
 }
@@ -207,7 +248,8 @@ async function reload(target = {}) {
   return { success: true };
 }
 
-async function getTabs() {
+async function getTabs({ session } = {}) {
+  const current = getSession(session);
   const tabs = await browser.tabs.query({});
   return tabs.map((tab) => ({
     id: tab.id,
@@ -215,17 +257,18 @@ async function getTabs() {
     title: tab.title,
     active: tab.active,
     windowId: tab.windowId,
-    agent: tab.id === agentTabId,
+    agent: tab.id === current.tabId,
+    locked: isTabLocked(tab.id, current),
   }));
 }
 
 /**
- * Make a tab the agent tab. The tab is not activated, so the user's view
- * does not change.
+ * Make a tab the agent tab of the session. The tab is not activated, so the
+ * user's view does not change.
  */
-async function switchTab({ tabId }) {
+async function switchTab({ tabId, session }) {
   const tab = await getTabById(tabId);
-  agentTabId = tab.id;
+  claimTab(getSession(session), tab.id);
   return { success: true, tabId: tab.id };
 }
 
@@ -233,40 +276,62 @@ async function switchTab({ tabId }) {
  * Open a new tab for the agent (according to the tab mode) and make it the
  * agent tab. The tab never becomes the active tab of the user's window.
  */
-async function newTab({ url, tabMode } = {}) {
+async function newTab({ url, tabMode, session } = {}) {
   const mode = await resolveTabMode(tabMode);
-  const tab = await createAgentTab(mode, url);
+  const tab = await createAgentTab(getSession(session), mode, url);
   return { tabId: tab.id };
 }
 
-async function closeTab({ tabId } = {}) {
+async function closeTab({ tabId, session } = {}) {
+  const current = getSession(session);
   let id = tabId;
   if (id === undefined || id === null) {
-    if (agentTabId === null) {
+    if (current.tabId === null) {
       const error = new Error('No agent tab to close');
       error.code = 'NO_AGENT_TAB';
       throw error;
     }
-    id = agentTabId;
+    id = current.tabId;
+  } else {
+    assertTabNotLocked(id, current);
+  }
+  // The session closes its own tab on purpose: the next command opens a new
+  // tab instead of failing with TAB_GONE.
+  if (id === current.tabId) {
+    current.tabId = null;
   }
   await browser.tabs.remove(id);
-  if (id === agentTabId) {
-    agentTabId = null;
-  }
   return { success: true };
 }
 
 /**
  * Get the agent tab configuration
  */
-async function getConfig({ tabMode } = {}) {
+async function getConfig({ tabMode, session } = {}) {
+  const current = getSession(session);
   return {
     tabMode: await resolveTabMode(tabMode),
     defaultTabMode: await getStoredTabMode(),
-    agentTabId,
+    session: current.id,
+    agentTabId: current.tabId,
     agentWindowId,
     agentGroupId,
   };
+}
+
+/**
+ * Release the session of the client. Its tab stays open and is no longer
+ * locked. With `forget`, the session also forgets its tab; else the session
+ * gets its tab back on its next command (when no other session took it).
+ */
+async function releaseSession({ forget = false, session } = {}) {
+  const current = getSession(session);
+  if (forget) {
+    sessions.delete(current.id);
+  } else {
+    current.active = false;
+  }
+  return { success: true };
 }
 
 // ============================================================================
@@ -502,61 +567,161 @@ async function getTabById(tabId) {
 }
 
 /**
- * Get the tab that a command targets: the tab given with `tabId`, else the
- * agent tab (created when necessary).
- * @param {{ tabId?: number, tabMode?: string }} [target]
- * @returns {Promise<browser.tabs.Tab>}
+ * Get a session, create it when it does not exist
+ * @param {string} [sessionId]
+ * @returns {Session}
  */
-async function getTargetTab({ tabId, tabMode } = {}) {
-  if (tabId !== undefined && tabId !== null) {
-    return getTabById(tabId);
+function getSession(sessionId) {
+  const id = sessionId || DEFAULT_SESSION;
+  let session = sessions.get(id);
+  if (!session) {
+    session = { id, tabId: null, tabGone: false, active: true, tabPromise: null };
+    sessions.set(id, session);
   }
-  return getAgentTab(tabMode);
+  return session;
 }
 
 /**
- * Get the agent tab. Create it when it does not exist or was closed.
- * @param {string} [tabMode]
+ * Get the session that owns a tab
+ * @param {number} tabId
+ * @returns {Session | null}
+ */
+function findTabOwner(tabId) {
+  for (const session of sessions.values()) {
+    if (session.tabId === tabId) {
+      return session;
+    }
+  }
+  return null;
+}
+
+/**
+ * Check if a tab is the agent tab of another active session
+ * @param {number} tabId
+ * @param {Session} session
+ * @returns {boolean}
+ */
+function isTabLocked(tabId, session) {
+  const owner = findTabOwner(tabId);
+  return owner !== null && owner !== session && owner.active;
+}
+
+/**
+ * Throw TAB_LOCKED when a tab is the agent tab of another active session
+ * @param {number} tabId
+ * @param {Session} session
+ */
+function assertTabNotLocked(tabId, session) {
+  if (isTabLocked(tabId, session)) {
+    throw createError('TAB_LOCKED', `Tab ${tabId} is used by another session`);
+  }
+}
+
+/**
+ * Make a tab the agent tab of a session. A released session that owned the
+ * tab loses it.
+ * @param {Session} session
+ * @param {number} tabId
+ */
+function claimTab(session, tabId) {
+  assertTabNotLocked(tabId, session);
+  const owner = findTabOwner(tabId);
+  if (owner && owner !== session) {
+    owner.tabId = null;
+    owner.tabGone = true;
+  }
+  session.tabId = tabId;
+  session.tabGone = false;
+}
+
+/**
+ * Release all sessions, for example when the native host disconnects. Forget
+ * anonymous sessions.
+ */
+function releaseAllSessions() {
+  for (const session of [...sessions.values()]) {
+    if (session.id.startsWith(ANONYMOUS_SESSION_PREFIX)) {
+      sessions.delete(session.id);
+    } else {
+      session.active = false;
+    }
+  }
+}
+
+/**
+ * Get the tab that a command targets: the tab given with `tabId`, else the
+ * agent tab of the session (created when necessary).
+ * @param {{ tabId?: number, tabMode?: string, session?: string }} [target]
+ * @param {{ recreate?: boolean }} [options] - recreate: open a new tab when
+ *   the session tab was closed, instead of failing with TAB_GONE
  * @returns {Promise<browser.tabs.Tab>}
  */
-async function getAgentTab(tabMode) {
-  if (agentTabPromise) {
-    return agentTabPromise;
+async function getTargetTab({ tabId, tabMode, session } = {}, { recreate = false } = {}) {
+  const current = getSession(session);
+  if (tabId !== undefined && tabId !== null) {
+    const tab = await getTabById(tabId);
+    assertTabNotLocked(tab.id, current);
+    return tab;
+  }
+  return getAgentTab(current, tabMode, recreate);
+}
+
+/**
+ * Get the agent tab of a session. Create it when the session has no tab yet.
+ * @param {Session} session
+ * @param {string} [tabMode]
+ * @param {boolean} [recreate] - Create a new tab when the tab was closed
+ * @returns {Promise<browser.tabs.Tab>}
+ */
+async function getAgentTab(session, tabMode, recreate = false) {
+  if (session.tabPromise) {
+    return session.tabPromise;
   }
 
-  if (agentTabId !== null) {
+  if (session.tabId !== null) {
     try {
-      return await browser.tabs.get(agentTabId);
+      return await browser.tabs.get(session.tabId);
     } catch {
-      agentTabId = null;
+      session.tabId = null;
+      session.tabGone = true;
     }
   }
 
-  agentTabPromise = (async () => {
+  if (session.tabGone && !recreate) {
+    throw createError(
+      'TAB_GONE',
+      'The tab of this session was closed. Use navigate or newTab to open a new tab'
+    );
+  }
+
+  session.tabPromise = (async () => {
     const mode = await resolveTabMode(tabMode);
-    return createAgentTab(mode);
+    return createAgentTab(session, mode);
   })();
 
   try {
-    return await agentTabPromise;
+    return await session.tabPromise;
   } finally {
-    agentTabPromise = null;
+    session.tabPromise = null;
   }
 }
 
 /**
- * Create a tab for the agent according to the mode, and make it the agent tab.
+ * Create a tab for the agent according to the mode, and make it the agent tab
+ * of the session.
+ * @param {Session} session
  * @param {'window' | 'group'} mode
  * @param {string} [url]
  * @returns {Promise<browser.tabs.Tab>}
  */
-async function createAgentTab(mode, url) {
+async function createAgentTab(session, mode, url) {
   const tabUrl = url || 'about:blank';
   const tab =
     mode === 'group'
       ? await createTabInAgentGroup(tabUrl)
       : await createTabInAgentWindow(tabUrl);
-  agentTabId = tab.id;
+  session.tabId = tab.id;
+  session.tabGone = false;
   return tab;
 }
 
@@ -752,7 +917,7 @@ async function findAgentGroup(windowId) {
  */
 async function executeInContentScript(action, params = {}, target = params) {
   const tab = await getTargetTab(target);
-  const { tabId, tabMode, ...actionParams } = params;
+  const { tabId, tabMode, session, ...actionParams } = params;
   const message = { action, params: actionParams };
 
   try {
@@ -772,14 +937,19 @@ async function executeInContentScript(action, params = {}, target = params) {
 // Connect to native host on startup
 connectToNativeHost();
 
-// Forget the agent tab, window or group when the user closes them, so that the
-// next command creates them again.
+// When the user closes the tab of a session, commands of the session fail with
+// TAB_GONE until navigate or newTab opens a new tab.
 browser.tabs.onRemoved.addListener((tabId) => {
-  if (tabId === agentTabId) {
-    agentTabId = null;
+  for (const session of sessions.values()) {
+    if (session.tabId === tabId) {
+      session.tabId = null;
+      session.tabGone = true;
+    }
   }
 });
 
+// Forget the agent window or group when the user closes them, so that the
+// next agent tab creates them again.
 browser.windows.onRemoved.addListener((windowId) => {
   windowFocusOrder.delete(windowId);
   if (windowId === agentWindowId) {
@@ -808,7 +978,8 @@ if (browser.tabGroups && browser.tabGroups.onRemoved) {
 // Listen for messages from popup
 browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.type === 'getStatus') {
-    sendResponse({ connected: isConnected, agentTabId });
+    const activeSessions = [...sessions.values()].filter((session) => session.active);
+    sendResponse({ connected: isConnected, sessions: activeSessions.length });
   }
 });
 
