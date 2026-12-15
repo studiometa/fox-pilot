@@ -29,23 +29,48 @@ interface MockTab {
   active: boolean;
   groupId?: number;
   status?: string;
+  cookieStoreId: string;
+}
+
+interface MockContainer {
+  cookieStoreId: string;
+  name: string;
+  color: string;
+  icon: string;
 }
 
 /**
  * Create a fake `browser` object with in-memory tabs, windows and groups.
  */
-function createBrowser({ withGroups = true, storedMode }: { withGroups?: boolean; storedMode?: string } = {}) {
+function createBrowser({
+  withGroups = true,
+  withContainers = true,
+  storedMode,
+  containers: initialContainers = [],
+  storedTemporaryContainers,
+}: {
+  withGroups?: boolean;
+  withContainers?: boolean;
+  storedMode?: string;
+  containers?: MockContainer[];
+  storedTemporaryContainers?: string[];
+} = {}) {
   let nextTabId = 100;
   let nextWindowId = 10;
   let nextGroupId = 1000;
+  let nextContainerId = 50;
   const tabs = new Map<number, MockTab>();
   const windows = new Map<number, { id: number; focused: boolean }>();
   const groups = new Map<number, { id: number; windowId: number; title?: string; color?: string }>();
+  const containers = new Map<string, MockContainer>(initialContainers.map((c) => [c.cookieStoreId, c]));
   const storage: Record<string, unknown> = storedMode ? { agentTabMode: storedMode } : {};
+  if (storedTemporaryContainers) {
+    storage.temporaryContainers = storedTemporaryContainers;
+  }
 
   // The user's window with one active tab
   windows.set(1, { id: 1, focused: true });
-  tabs.set(1, { id: 1, windowId: 1, url: 'https://user.example', title: 'User', active: true });
+  tabs.set(1, { id: 1, windowId: 1, url: 'https://user.example', title: 'User', active: true, cookieStoreId: 'firefox-default' });
 
   const tabsOnRemoved = createEvent();
   const tabsOnUpdated = createEvent();
@@ -104,9 +129,10 @@ function createBrowser({ withGroups = true, storedMode }: { withGroups?: boolean
       }
     },
   };
+  const containersOnRemoved = createEvent();
 
-  const createTab = ({ url = 'about:blank', windowId = 1, active = true }: Partial<MockTab>) => {
-    const tab: MockTab = { id: nextTabId++, windowId, url, title: '', active };
+  const createTab = ({ url = 'about:blank', windowId = 1, active = true, cookieStoreId = 'firefox-default' }: Partial<MockTab>) => {
+    const tab: MockTab = { id: nextTabId++, windowId, url, title: '', active, cookieStoreId };
     tabs.set(tab.id, tab);
     return tab;
   };
@@ -135,8 +161,12 @@ function createBrowser({ withGroups = true, storedMode }: { withGroups?: boolean
         }
         return { ...tab };
       }),
-      query: vi.fn(async (filter: { windowId?: number } = {}) =>
-        [...tabs.values()].filter((t) => filter.windowId === undefined || t.windowId === filter.windowId)
+      query: vi.fn(async (filter: { windowId?: number; cookieStoreId?: string } = {}) =>
+        [...tabs.values()].filter(
+          (t) =>
+            (filter.windowId === undefined || t.windowId === filter.windowId) &&
+            (filter.cookieStoreId === undefined || t.cookieStoreId === filter.cookieStoreId)
+        )
       ),
       create: vi.fn(async (props: Partial<MockTab>) => ({ ...createTab(props) })),
       update: vi.fn(async (id: number, props: Partial<MockTab>) => {
@@ -148,9 +178,11 @@ function createBrowser({ withGroups = true, storedMode }: { withGroups?: boolean
         }
         return { ...tab };
       }),
-      remove: vi.fn(async (id: number) => {
-        tabs.delete(id);
-        tabsOnRemoved.emit(id, {});
+      remove: vi.fn(async (ids: number | number[]) => {
+        for (const id of Array.isArray(ids) ? ids : [ids]) {
+          tabs.delete(id);
+          tabsOnRemoved.emit(id, {});
+        }
       }),
       reload: vi.fn(async (id: number) => navigation.trigger(id, tabs.get(id)?.url ?? null)),
       goBack: vi.fn(async (id: number) => navigation.trigger(id, navigation.historyUrl)),
@@ -177,10 +209,10 @@ function createBrowser({ withGroups = true, storedMode }: { withGroups?: boolean
     },
     webNavigation,
     windows: {
-      create: vi.fn(async ({ url, focused }: { url: string; focused?: boolean }) => {
+      create: vi.fn(async ({ url, focused, cookieStoreId }: { url: string; focused?: boolean; cookieStoreId?: string }) => {
         const win = { id: nextWindowId++, focused: focused !== false };
         windows.set(win.id, win);
-        const tab = createTab({ url, windowId: win.id, active: true });
+        const tab = createTab({ url, windowId: win.id, active: true, cookieStoreId });
         return { ...win, tabs: [{ ...tab }] };
       }),
       get: vi.fn(async (id: number) => {
@@ -220,6 +252,36 @@ function createBrowser({ withGroups = true, storedMode }: { withGroups?: boolean
     };
   }
 
+  if (withContainers) {
+    browser.contextualIdentities = {
+      get: vi.fn(async (id: string) => {
+        const container = containers.get(id);
+        if (!container) {
+          throw new Error(`Invalid contextual identity: ${id}`);
+        }
+        return container;
+      }),
+      query: vi.fn(async ({ name }: { name?: string }) =>
+        [...containers.values()].filter((c) => name === undefined || c.name === name)
+      ),
+      create: vi.fn(async ({ name, color, icon }: { name: string; color: string; icon: string }) => {
+        const container = { cookieStoreId: `firefox-container-${nextContainerId++}`, name, color, icon };
+        containers.set(container.cookieStoreId, container);
+        return container;
+      }),
+      remove: vi.fn(async (id: string) => {
+        const container = containers.get(id);
+        if (!container) {
+          throw new Error(`Invalid contextual identity: ${id}`);
+        }
+        containers.delete(id);
+        containersOnRemoved.emit({ contextualIdentity: container });
+        return container;
+      }),
+      onRemoved: containersOnRemoved,
+    };
+  }
+
   /** Simulate the user closing a window */
   const closeWindow = (windowId: number) => {
     for (const tab of tabs.values()) {
@@ -240,7 +302,7 @@ function createBrowser({ withGroups = true, storedMode }: { withGroups?: boolean
     windowsOnFocusChanged.emit(windowId);
   };
 
-  return { browser, tabs, windows, groups, closeWindow, focusWindow, navigation, webNavigation };
+  return { browser, tabs, windows, groups, containers, storage, closeWindow, focusWindow, navigation, webNavigation };
 }
 
 /**
@@ -1399,5 +1461,298 @@ describe('background sessions', () => {
       expect(env.tabs.has(anonymousTab)).toBe(false);
       expect((await env.runAs('anonymous:1234', 'getConfig')).agentTabId).toBeNull();
     });
+  });
+});
+
+
+describe('background containers', () => {
+  let env: ReturnType<typeof loadBackground>;
+
+  const userContainer = { cookieStoreId: 'firefox-container-1', name: 'Work', color: 'blue', icon: 'briefcase' };
+
+  it('does not set a container by default', async () => {
+    env = loadBackground();
+
+    await env.run('navigate', { url: 'https://example.com' });
+
+    expect(env.browser.windows.create).toHaveBeenCalledWith({ url: 'about:blank', focused: false });
+    expect(env.browser.contextualIdentities.create).not.toHaveBeenCalled();
+  });
+
+  it('opens the agent window in the default cookie store with "default"', async () => {
+    env = loadBackground();
+
+    await env.run('navigate', { url: 'https://example.com', container: 'default' });
+
+    expect(env.browser.windows.create).toHaveBeenCalledWith({
+      url: 'about:blank',
+      focused: false,
+      cookieStoreId: 'firefox-default',
+    });
+    expect(env.browser.contextualIdentities.create).not.toHaveBeenCalled();
+  });
+
+  it('creates a named container when it does not exist', async () => {
+    env = loadBackground();
+
+    await env.run('navigate', { url: 'https://example.com', container: 'Fox Pilot' });
+
+    expect(env.browser.contextualIdentities.create).toHaveBeenCalledWith({
+      name: 'Fox Pilot',
+      color: 'orange',
+      icon: 'fingerprint',
+    });
+    const { agentTabId } = await env.run('getConfig');
+    const container = [...env.containers.values()].find((c) => c.name === 'Fox Pilot')!;
+    expect(env.tabs.get(agentTabId)!.cookieStoreId).toBe(container.cookieStoreId);
+  });
+
+  it('reuses an existing container with the same name', async () => {
+    env = loadBackground({ containers: [userContainer] });
+
+    await env.run('navigate', { url: 'https://example.com', container: 'Work' });
+    await env.run('click', { selector: '#button', container: 'Work' });
+
+    expect(env.browser.contextualIdentities.create).not.toHaveBeenCalled();
+    expect(env.browser.windows.create).toHaveBeenCalledTimes(1);
+    const { agentTabId } = await env.run('getConfig');
+    expect(env.tabs.get(agentTabId)!.cookieStoreId).toBe('firefox-container-1');
+  });
+
+  it('creates a named container only once for parallel commands', async () => {
+    env = loadBackground();
+
+    await Promise.all([
+      env.run('getUrl', { container: 'Fox Pilot' }),
+      env.run('getTitle', { container: 'Fox Pilot' }),
+    ]);
+
+    expect(env.browser.contextualIdentities.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('accepts a cookie store ID', async () => {
+    env = loadBackground({ containers: [userContainer] });
+
+    const { tabId } = await env.run('newTab', { container: 'firefox-container-1' });
+
+    expect(env.tabs.get(tabId)!.cookieStoreId).toBe('firefox-container-1');
+  });
+
+  it('fails with CONTAINER_NOT_FOUND for an unknown cookie store ID', async () => {
+    env = loadBackground();
+
+    await expect(env.run('getUrl', { container: 'firefox-container-99' })).rejects.toMatchObject({
+      code: 'CONTAINER_NOT_FOUND',
+    });
+  });
+
+  it('rejects an invalid container', async () => {
+    env = loadBackground();
+
+    await expect(env.run('getUrl', { container: '  ' })).rejects.toMatchObject({ code: 'INVALID_CONTAINER' });
+    await expect(env.run('getUrl', { container: 42 })).rejects.toMatchObject({ code: 'INVALID_CONTAINER' });
+  });
+
+  it('fails with CONTAINERS_UNAVAILABLE without the containers API', async () => {
+    env = loadBackground({ withContainers: false });
+
+    await expect(env.run('getUrl', { container: 'Work' })).rejects.toMatchObject({
+      code: 'CONTAINERS_UNAVAILABLE',
+    });
+    await expect(env.run('getUrl', { container: 'default' })).resolves.toBeDefined();
+  });
+
+  it('opens a new agent tab when the agent tab is in another container', async () => {
+    env = loadBackground({ containers: [userContainer] });
+
+    await env.run('navigate', { url: 'https://example.com' });
+    const first = (await env.run('getConfig')).agentTabId;
+
+    await env.run('navigate', { url: 'https://example.com', container: 'Work' });
+    const second = (await env.run('getConfig')).agentTabId;
+
+    expect(second).not.toBe(first);
+    expect(env.tabs.get(second)!.cookieStoreId).toBe('firefox-container-1');
+    expect(env.browser.tabs.create).toHaveBeenLastCalledWith(
+      expect.objectContaining({ cookieStoreId: 'firefox-container-1', active: true })
+    );
+
+    // Without a container, the command uses the agent tab as it is
+    await env.run('reload');
+    expect(env.browser.tabs.reload).toHaveBeenLastCalledWith(second);
+  });
+
+  it('opens the agent tab in the container in group mode', async () => {
+    env = loadBackground({ storedMode: 'group', containers: [userContainer] });
+
+    await env.run('navigate', { url: 'https://example.com', container: 'Work' });
+
+    expect(env.browser.tabs.create).toHaveBeenCalledWith({
+      url: 'about:blank',
+      active: false,
+      windowId: 1,
+      cookieStoreId: 'firefox-container-1',
+    });
+  });
+
+  it('ignores the container when the command targets a tabId', async () => {
+    env = loadBackground();
+
+    await env.run('navigate', { url: 'https://example.com', tabId: 1, container: 'Fox Pilot' });
+
+    expect(env.browser.contextualIdentities.create).not.toHaveBeenCalled();
+    expect(env.browser.tabs.update).toHaveBeenCalledWith(1, { url: 'https://example.com' });
+  });
+
+  it('strips container and session params from content script commands', async () => {
+    env = loadBackground();
+
+    await env.run('snapshot', { interactive: true, container: 'default', session: 'abc' });
+
+    const { agentTabId } = await env.run('getConfig');
+    expect(env.browser.tabs.sendMessage).toHaveBeenCalledWith(agentTabId, {
+      action: 'snapshot',
+      params: { interactive: true },
+      refBase: 1,
+    });
+  });
+
+  describe('temporary container', () => {
+    it('creates one temporary container per session', async () => {
+      env = loadBackground();
+
+      await env.runAs('session-a', 'navigate', { url: 'https://example.com', container: 'temporary' });
+      await env.runAs('session-a', 'click', { selector: '#button', container: 'temporary' });
+
+      expect(env.browser.contextualIdentities.create).toHaveBeenCalledTimes(1);
+      expect(env.browser.contextualIdentities.create).toHaveBeenCalledWith({
+        name: 'Fox Pilot Temporary session-a',
+        color: 'purple',
+        icon: 'fingerprint',
+      });
+      const [temporary] = [...env.containers.values()];
+      expect(env.storage.temporaryContainers).toEqual([temporary!.cookieStoreId]);
+
+      await env.runAs('session-b', 'newTab', { container: 'temporary' });
+      expect(env.browser.contextualIdentities.create).toHaveBeenCalledTimes(2);
+    });
+
+    it('names the temporary container of an anonymous session after its ID', async () => {
+      env = loadBackground();
+
+      await env.runAs('anonymous:0123456789abcdef', 'getUrl', { container: 'temporary' });
+
+      expect(env.browser.contextualIdentities.create).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'Fox Pilot Temporary 01234567' })
+      );
+    });
+
+    it('removes the temporary container and its tabs when the session is forgotten', async () => {
+      env = loadBackground();
+
+      await env.runAs('session-a', 'navigate', { url: 'https://example.com', container: 'temporary' });
+      const { agentTabId } = await env.runAs('session-a', 'getConfig');
+      const cookieStoreId = env.tabs.get(agentTabId)!.cookieStoreId;
+
+      await env.runAs('session-a', 'releaseSession', { forget: true });
+
+      expect(env.tabs.has(agentTabId)).toBe(false);
+      expect(env.containers.has(cookieStoreId)).toBe(false);
+      expect(env.storage.temporaryContainers).toEqual([]);
+      expect((await env.runAs('session-a', 'getConfig')).agentTabId).toBeNull();
+    });
+
+    it('keeps the temporary container of a named session between its connections', async () => {
+      env = loadBackground();
+
+      await env.runAs('cli', 'navigate', { url: 'https://example.com', container: 'temporary' });
+      const { agentTabId } = await env.runAs('cli', 'getConfig');
+      const cookieStoreId = env.tabs.get(agentTabId)!.cookieStoreId;
+
+      // The native host releases a named session when its last client disconnects
+      await env.runAs('cli', 'releaseSession', { forget: false });
+      await env.runAs('cli', 'click', { selector: '#button', container: 'temporary' });
+
+      expect(env.containers.has(cookieStoreId)).toBe(true);
+      expect(env.browser.contextualIdentities.create).toHaveBeenCalledTimes(1);
+      expect((await env.runAs('cli', 'getConfig')).agentTabId).toBe(agentTabId);
+    });
+
+    it('removes the temporary containers when the native host disconnects', async () => {
+      env = loadBackground();
+
+      await env.runAs('cli', 'navigate', { url: 'https://example.com', container: 'temporary' });
+      const { agentTabId } = await env.runAs('cli', 'getConfig');
+      const cookieStoreId = env.tabs.get(agentTabId)!.cookieStoreId;
+
+      env.port().onDisconnect.emit({});
+
+      await vi.waitFor(() => expect(env.containers.has(cookieStoreId)).toBe(false));
+      expect(env.tabs.has(agentTabId)).toBe(false);
+      await vi.waitFor(() => expect(env.storage.temporaryContainers).toEqual([]));
+      // The session lost its tab on purpose: no TAB_GONE
+      await expect(env.runAs('cli', 'getUrl')).resolves.toBeDefined();
+    });
+
+    it('does nothing when a session without a temporary container is forgotten', async () => {
+      env = loadBackground({ containers: [userContainer] });
+
+      await env.runAs('session-a', 'navigate', { url: 'https://example.com', container: 'Work' });
+      await env.runAs('session-a', 'releaseSession', { forget: true });
+
+      expect(env.browser.contextualIdentities.remove).not.toHaveBeenCalled();
+      expect(env.containers.has('firefox-container-1')).toBe(true);
+    });
+
+    it('removes the temporary containers left by an earlier run at startup', async () => {
+      const leftover = { cookieStoreId: 'firefox-container-7', name: 'Fox Pilot Temporary 1234', color: 'purple', icon: 'fingerprint' };
+      env = loadBackground({ containers: [leftover, userContainer], storedTemporaryContainers: ['firefox-container-7'] });
+
+      await vi.waitFor(() => expect(env.containers.has('firefox-container-7')).toBe(false));
+      await vi.waitFor(() => expect(env.storage.temporaryContainers).toEqual([]));
+      expect(env.containers.has('firefox-container-1')).toBe(true);
+    });
+
+    it('creates a new temporary container after the user removes it', async () => {
+      env = loadBackground();
+
+      await env.runAs('session-a', 'getUrl', { container: 'temporary' });
+      const [first] = [...env.containers.keys()];
+      await env.browser.contextualIdentities.remove(first);
+      await vi.waitFor(() => expect(env.storage.temporaryContainers).toEqual([]));
+
+      await env.runAs('session-a', 'getUrl', { container: 'temporary' });
+
+      expect(env.browser.contextualIdentities.create).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it('getContainers lists the default store and the containers', async () => {
+    env = loadBackground({ containers: [userContainer] });
+    await env.runAs('session-a', 'getUrl', { container: 'temporary' });
+
+    const containers = await env.run('getContainers');
+
+    expect(containers).toEqual([
+      { cookieStoreId: 'firefox-default', name: 'default', color: null, icon: null, temporary: false },
+      { cookieStoreId: 'firefox-container-1', name: 'Work', color: 'blue', icon: 'briefcase', temporary: false },
+      expect.objectContaining({ name: 'Fox Pilot Temporary session-a', temporary: true }),
+    ]);
+  });
+
+  it('getContainers works without the containers API', async () => {
+    env = loadBackground({ withContainers: false });
+
+    expect(await env.run('getContainers')).toEqual([
+      { cookieStoreId: 'firefox-default', name: 'default', color: null, icon: null, temporary: false },
+    ]);
+  });
+
+  it('getTabs gives the container of each tab', async () => {
+    env = loadBackground();
+
+    const tabs = await env.run('getTabs');
+
+    expect(tabs[0].cookieStoreId).toBe('firefox-default');
   });
 });

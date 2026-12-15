@@ -16,6 +16,8 @@
     "nativeMessaging",
     "storage",
     "tabGroups",
+    "contextualIdentities",
+    "cookies",
     "<all_urls>"
   ],
   "background": {
