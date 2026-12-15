@@ -14,10 +14,12 @@ export async function security(): Promise<void> {
     return;
   }
 
-  const domains =
-    config.allowedDomains.length === 0
-      ? 'all domains'
-      : config.allowedDomains.map((list) => list.join(', ')).join(' AND ');
+  let domains = config.allowedDomains.join(', ');
+  if (config.allDomainsAllowed) {
+    domains = 'all domains';
+  } else if (config.allowedDomains.length === 0) {
+    domains = 'none';
+  }
   console.log(`Allowed domains:    ${domains}`);
   console.log(`Content boundaries: ${config.contentBoundaries ? 'on' : 'off'}`);
   console.log(`Policy:             ${Object.entries(config.policy).map(([action, decision]) => `${action}=${decision}`).join(', ')}`);

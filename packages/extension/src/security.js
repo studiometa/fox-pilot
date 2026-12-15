@@ -295,12 +295,35 @@ function mergeSecuritySettings(stored, options = {}) {
 }
 
 /**
+ * Merge the domain lists into one list: the domains of the lists that each
+ * list allows (with their subdomains). For example, ["example.com"] and
+ * ["app.example.com", "other.org"] give ["app.example.com"].
+ * @param {string[][]} domainLists
+ * @returns {string[]}
+ */
+function getEffectiveDomains(domainLists) {
+  const domains = [];
+  for (const list of domainLists) {
+    for (const domain of list) {
+      if (
+        !domains.includes(domain) &&
+        domainLists.every((other) => other.some((allowed) => hostMatchesDomain(domain, allowed)))
+      ) {
+        domains.push(domain);
+      }
+    }
+  }
+  return domains;
+}
+
+/**
  * Describe the effective settings for the `getSecurityConfig` command
  * @param {EffectiveSecurity} security
  */
 function describeSecurity(security) {
   return {
-    allowedDomains: security.domainLists.map((list) => [...list]),
+    allDomainsAllowed: security.domainLists.length === 0,
+    allowedDomains: getEffectiveDomains(security.domainLists),
     contentBoundaries: security.contentBoundaries,
     policy: { ...security.policy },
     confirmationTimeout: CONFIRMATION_TIMEOUT_MS,

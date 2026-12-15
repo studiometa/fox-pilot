@@ -2709,10 +2709,23 @@ describe('security controls', () => {
       });
 
       expect(config).toEqual({
-        allowedDomains: [['example.com'], ['example.com']],
+        allDomainsAllowed: false,
+        allowedDomains: ['example.com'],
         contentBoundaries: false,
         policy: { evaluate: 'confirm', upload: 'deny', newDomain: 'allow' },
         confirmationTimeout: 20000,
+      });
+    });
+
+    it('gives one list of domains: the domains that each list allows', async () => {
+      env = loadBackground({ security: { allowedDomains: ['example.com', 'example.org'] } });
+
+      expect(
+        await env.run('getSecurityConfig', { allowedDomains: ['app.example.com', 'other.net'] }),
+      ).toMatchObject({ allDomainsAllowed: false, allowedDomains: ['app.example.com'] });
+      expect(await env.run('getSecurityConfig', { allowedDomains: ['other.net'] })).toMatchObject({
+        allDomainsAllowed: false,
+        allowedDomains: [],
       });
     });
 
@@ -2720,6 +2733,7 @@ describe('security controls', () => {
       env = loadBackground();
 
       expect(await env.run('getSecurityConfig')).toMatchObject({
+        allDomainsAllowed: true,
         allowedDomains: [],
         contentBoundaries: false,
         policy: { evaluate: 'allow', upload: 'allow', newDomain: 'allow' },
