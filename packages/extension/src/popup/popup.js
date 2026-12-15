@@ -2,9 +2,9 @@
  * Fox Pilot - Popup Script
  */
 
-const statusIndicator = document.getElementById('statusIndicator');
-const statusText = document.getElementById('statusText');
-const reconnectBtn = document.getElementById('reconnectBtn');
+const statusIndicator = document.querySelector('#statusIndicator');
+const statusText = document.querySelector('#statusText');
+const reconnectBtn = document.querySelector('#reconnectBtn');
 
 /**
  * Update the connection status display
