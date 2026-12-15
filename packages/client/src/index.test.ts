@@ -1,4 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 // Set test token before importing the client
 process.env.FOX_PILOT_TOKEN = 'test-token';
@@ -80,13 +83,18 @@ describe('FoxPilotClient', () => {
     });
 
     it('should throw error when no token is available', () => {
-      const originalToken = process.env.FOX_PILOT_TOKEN;
-      delete process.env.FOX_PILOT_TOKEN;
+      // Use an empty config directory: do not read the config file of the
+      // native host installed on this machine
+      const configDir = mkdtempSync(join(tmpdir(), 'fox-pilot-test-'));
+      vi.stubEnv('FOX_PILOT_TOKEN', '');
+      vi.stubEnv('XDG_CONFIG_HOME', configDir);
+      vi.stubEnv('APPDATA', configDir);
 
       try {
         expect(() => new FoxPilotClient()).toThrow('No authentication token found');
       } finally {
-        process.env.FOX_PILOT_TOKEN = originalToken;
+        vi.unstubAllEnvs();
+        rmSync(configDir, { recursive: true, force: true });
       }
     });
   });
