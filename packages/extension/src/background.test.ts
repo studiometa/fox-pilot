@@ -790,6 +790,123 @@ describe('background agent tab', () => {
       await expect(promise).resolves.toMatchObject({ success: true, navigated: false, url: 'https://user.example' });
     });
   });
+
+  describe('waitForUrl', () => {
+    beforeEach(() => {
+      env = loadBackground({ realTimers: true });
+    });
+
+    it('matches globs, regular expressions and parts of the URL', () => {
+      const match = (pattern: string, url: string) => env.context.createUrlMatcher(pattern)(url);
+
+      expect(match('**/dashboard', 'https://app.example/dashboard')).toBe(true);
+      expect(match('**/dashboard', 'https://app.example/dashboard/settings')).toBe(false);
+      expect(match('https://app.example/*/edit', 'https://app.example/42/edit')).toBe(true);
+      expect(match('https://app.example/*/edit', 'https://app.example/a/b/edit')).toBe(false);
+      expect(match('**/search?q=*', 'https://app.example/search?q=fox')).toBe(true);
+      expect(match('/\\/items\\/\\d+$/', 'https://app.example/items/12')).toBe(true);
+      expect(match('/DASHBOARD/i', 'https://app.example/dashboard')).toBe(true);
+      expect(match('dashboard', 'https://app.example/dashboard?tab=1')).toBe(true);
+      expect(match('login', 'https://app.example/dashboard')).toBe(false);
+    });
+
+    it('rejects an invalid pattern', async () => {
+      await expect(env.run('waitForUrl', { url: '/[/', tabId: 1 })).rejects.toMatchObject({
+        code: 'INVALID_URL_PATTERN',
+      });
+      await expect(env.run('waitForUrl', { url: '', tabId: 1 })).rejects.toMatchObject({
+        code: 'INVALID_URL_PATTERN',
+      });
+    });
+
+    it('waits until the URL matches, then for the load', async () => {
+      const promise = env.run('waitForUrl', { url: '**/dashboard', tabId: 1 });
+      setTimeout(() => env.navigation.load(1, 'https://user.example/dashboard'), 150);
+
+      await expect(promise).resolves.toEqual({ success: true, url: 'https://user.example/dashboard' });
+    });
+
+    it('fails with TIMEOUT and gives the current URL', async () => {
+      await expect(env.run('waitForUrl', { url: '**/dashboard', tabId: 1, timeout: 50 })).rejects.toMatchObject({
+        code: 'TIMEOUT',
+        message: 'Timeout 50ms waiting for URL **/dashboard (current URL: https://user.example)',
+      });
+    });
+  });
+
+  describe('waitForLoadState', () => {
+    beforeEach(() => {
+      env = loadBackground({ realTimers: true });
+    });
+
+    it('resolves when the tab reached the state', async () => {
+      env.navigation.start(1, 'https://example.com');
+      env.navigation.commit(1, 'https://example.com');
+      env.navigation.domContentLoaded(1, 'https://example.com');
+
+      await expect(env.run('waitForLoadState', { state: 'domcontentloaded', tabId: 1 })).resolves.toEqual({
+        success: true,
+        state: 'domcontentloaded',
+      });
+    });
+
+    it('waits for the load event', async () => {
+      env.navigation.start(1, 'https://example.com');
+      const promise = env.run('waitForLoadState', { tabId: 1 });
+      setTimeout(() => env.navigation.complete(1, 'https://example.com'), 150);
+
+      await expect(promise).resolves.toEqual({ success: true, state: 'load' });
+    });
+
+    it('fails with TIMEOUT when the page does not load in time', async () => {
+      env.navigation.start(1, 'https://example.com');
+
+      await expect(env.run('waitForLoadState', { tabId: 1, timeout: 50 })).rejects.toMatchObject({
+        code: 'TIMEOUT',
+      });
+    });
+
+    it('waits for network idle in the content script after the load', async () => {
+      env.navigation.load(1, 'https://example.com');
+
+      await env.run('waitForLoadState', { state: 'networkidle', tabId: 1, timeout: 5000 });
+
+      const [tabId, message] = env.browser.tabs.sendMessage.mock.calls[0];
+      expect(tabId).toBe(1);
+      expect(message.action).toBe('waitForNetworkIdle');
+      expect(message.params.timeout).toBeGreaterThan(4000);
+    });
+
+    it('rejects an invalid state', async () => {
+      await expect(env.run('waitForLoadState', { state: 'idle', tabId: 1 })).rejects.toMatchObject({
+        code: 'INVALID_LOAD_STATE',
+      });
+    });
+  });
+
+  describe('content script waits', () => {
+    beforeEach(() => {
+      env = loadBackground();
+    });
+
+    it('forwards the state of waitForSelector', async () => {
+      await env.run('waitForSelector', { selector: '.spinner', state: 'hidden', timeout: 500, tabId: 1 });
+
+      expect(env.browser.tabs.sendMessage).toHaveBeenCalledWith(1, {
+        action: 'waitForSelector',
+        params: { selector: '.spinner', timeout: 500, state: 'hidden' },
+      });
+    });
+
+    it('forwards the code and polling of waitForFunction', async () => {
+      await env.run('waitForFunction', { code: 'window.ready', polling: 50, tabId: 1 });
+
+      expect(env.browser.tabs.sendMessage).toHaveBeenCalledWith(1, {
+        action: 'waitForFunction',
+        params: { code: 'window.ready', timeout: 30000, polling: 50 },
+      });
+    });
+  });
 });
 
 describe('background sessions', () => {

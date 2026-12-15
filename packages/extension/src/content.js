@@ -109,6 +109,8 @@
       // Waiting
       waitForSelector,
       waitForText,
+      waitForFunction,
+      waitForNetworkIdle,
       // Semantic Locators
       findByRole,
       findByLabel,
@@ -1224,20 +1226,48 @@
   // Waiting
   // ==========================================================================
 
+  const SELECTOR_STATES = ['visible', 'hidden', 'attached', 'detached'];
+
   /**
-   * Wait for an element to appear
+   * Wait for an element to reach a state:
+   * - visible: in the page and visible (default)
+   * - hidden: not in the page, or not visible
+   * - attached: in the page
+   * - detached: not in the page
+   * For "visible" and "attached", the result has a ref to the element.
    */
-  async function waitForSelector({ selector, timeout = 30000 }) {
+  async function waitForSelector({ selector, timeout = 30000, state = 'visible' }) {
+    if (!SELECTOR_STATES.includes(state)) {
+      throw createError(
+        'INVALID_STATE',
+        `Invalid state: ${state}. Use one of: ${SELECTOR_STATES.join(', ')}`
+      );
+    }
+
     const startTime = Date.now();
 
-    while (Date.now() - startTime < timeout) {
+    for (;;) {
       const element = getElement(selector);
-      if (element && isElementVisible(element)) {
+      const attached = Boolean(element && element.isConnected);
+      const visible = attached && isElementVisible(element);
+      const reached = {
+        visible,
+        hidden: !visible,
+        attached,
+        detached: !attached,
+      }[state];
+
+      if (reached) {
+        if (!attached || state === 'hidden' || state === 'detached') {
+          return { success: true, state };
+        }
+
         const ref = generateRef();
         refToElement.set(ref, element);
 
         return {
           success: true,
+          state,
           ref,
           element: {
             tagName: element.tagName.toLowerCase(),
@@ -1246,12 +1276,103 @@
           },
         };
       }
+
+      if (Date.now() - startTime >= timeout) {
+        throw createError('TIMEOUT', `Timeout ${timeout}ms waiting for selector "${selector}" to be ${state}`);
+      }
       await sleep(100);
     }
+  }
 
-    const error = new Error(`Timeout waiting for selector: ${selector}`);
-    error.code = 'TIMEOUT';
-    throw error;
+  /**
+   * Compile JavaScript code to an async function: an expression ("a > 1"),
+   * or a function body with `return`
+   * @param {string} code
+   * @returns {() => Promise<unknown>}
+   */
+  function compileCondition(code) {
+    try {
+      // eslint-disable-next-line no-new-func
+      return new Function(`return (async () => (${code}))()`);
+    } catch {
+      // eslint-disable-next-line no-new-func
+      return new Function(`return (async () => { ${code} })()`);
+    }
+  }
+
+  /**
+   * Wait until a JavaScript condition is truthy. A function value is called.
+   * The result has the value of the condition.
+   */
+  async function waitForFunction({ code, timeout = 30000, polling = 100 }) {
+    let condition;
+    try {
+      condition = compileCondition(code);
+    } catch (error) {
+      throw createError('EVAL_ERROR', error.message);
+    }
+
+    const startTime = Date.now();
+    const interval = Math.max(Number(polling) || 100, 10);
+
+    for (;;) {
+      let value;
+      try {
+        value = await condition();
+        if (typeof value === 'function') {
+          value = await value();
+        }
+      } catch (error) {
+        throw createError('EVAL_ERROR', error.message);
+      }
+
+      if (value) {
+        try {
+          JSON.stringify(value);
+          return { success: true, value };
+        } catch {
+          return { success: true, value: String(value) };
+        }
+      }
+
+      if (Date.now() - startTime >= timeout) {
+        throw createError('TIMEOUT', `Timeout ${timeout}ms waiting for function: ${code}`);
+      }
+      await sleep(interval);
+    }
+  }
+
+  /**
+   * Wait until the page is loaded and loads no new resource for `idleTime`
+   * ms. This approximation uses the resource timing entries: a request that
+   * is still pending is not seen.
+   */
+  async function waitForNetworkIdle({ timeout = 30000, idleTime = 500 }) {
+    const startTime = Date.now();
+    const countResources = () =>
+      typeof performance !== 'undefined' && performance.getEntriesByType
+        ? performance.getEntriesByType('resource').length
+        : 0;
+
+    let lastCount = countResources();
+    let lastChange = Date.now();
+
+    for (;;) {
+      const count = countResources();
+      if (count !== lastCount) {
+        lastCount = count;
+        lastChange = Date.now();
+      }
+
+      if (document.readyState === 'complete' && Date.now() - lastChange >= idleTime) {
+        return { success: true };
+      }
+
+      if (Date.now() - startTime >= timeout) {
+        throw createError('TIMEOUT', `Timeout ${timeout}ms waiting for network idle`);
+      }
+      await sleep(50);
+    }
   }
 
   /**

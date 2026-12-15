@@ -364,6 +364,9 @@ class FakeDocument {
   body: FakeElement;
   activeElement: FakeElement;
   execCommands: Array<[string, string | undefined]> = [];
+  readyState = 'complete';
+  /** Resource timing entries of the page */
+  resources: object[] = [];
 
   constructor() {
     this.documentElement = new FakeElement(this, 'html');
@@ -452,16 +455,19 @@ function loadContent() {
   const doc = new FakeDocument();
   let listener: ((message: unknown, sender: unknown, sendResponse: (r: any) => void) => void) | null = null;
 
+  const window: Record<string, any> = {
+    innerWidth: 1000,
+    innerHeight: 800,
+    screenX: 0,
+    screenY: 0,
+    getComputedStyle: (el: FakeElement) => el.style,
+    getSelection: () => null,
+  };
+
   const context = createContext({
-    window: {
-      innerWidth: 1000,
-      innerHeight: 800,
-      screenX: 0,
-      screenY: 0,
-      getComputedStyle: (el: FakeElement) => el.style,
-      getSelection: () => null,
-    },
+    window,
     document: doc,
+    performance: { getEntriesByType: () => doc.resources },
     browser: {
       runtime: {
         onMessage: { addListener: (fn: typeof listener) => (listener = fn) },
@@ -489,7 +495,7 @@ function loadContent() {
     return response;
   };
 
-  return { doc, send, run };
+  return { doc, window, send, run };
 }
 
 // =============================================================================
@@ -980,6 +986,146 @@ describe('content script actions', () => {
       doc.add('#aria', new FakeElement(doc, 'div', { 'aria-disabled': 'true' }));
 
       expect(await env.run('isEnabled', { selector: '#aria' })).toEqual({ enabled: false });
+    });
+  });
+
+  describe('waitForSelector', () => {
+    it('waits until the element is visible and returns a ref', async () => {
+      const spinner = doc.add('#result', new FakeElement(doc, 'div', { id: 'result' }));
+      spinner.style.display = 'none';
+      setTimeout(() => (spinner.style.display = 'block'), 150);
+
+      const result = await env.run('waitForSelector', { selector: '#result', timeout: 2000 });
+
+      expect(result).toMatchObject({ success: true, state: 'visible', element: { tagName: 'div', id: 'result' } });
+      expect(result.ref).toMatch(/^@e\d+$/);
+    });
+
+    it('waits until the element is hidden', async () => {
+      const spinner = doc.add('.spinner', new FakeElement(doc, 'div'));
+      setTimeout(() => (spinner.style.visibility = 'hidden'), 150);
+
+      await expect(env.run('waitForSelector', { selector: '.spinner', state: 'hidden', timeout: 2000 })).resolves.toEqual({
+        success: true,
+        state: 'hidden',
+      });
+    });
+
+    it('counts a missing element as hidden and detached', async () => {
+      await expect(env.run('waitForSelector', { selector: '#none', state: 'hidden', timeout: 0 })).resolves.toMatchObject({ success: true });
+      await expect(env.run('waitForSelector', { selector: '#none', state: 'detached', timeout: 0 })).resolves.toMatchObject({ success: true });
+    });
+
+    it('waits until the element is attached, even when it is hidden', async () => {
+      setTimeout(() => {
+        const element = doc.add('#late', new FakeElement(doc, 'input'));
+        element.style.display = 'none';
+      }, 150);
+
+      const result = await env.run('waitForSelector', { selector: '#late', state: 'attached', timeout: 2000 });
+
+      expect(result).toMatchObject({ success: true, state: 'attached' });
+      expect(result.ref).toBeDefined();
+    });
+
+    it('waits until the element of a ref is detached', async () => {
+      const dialog = doc.add('#dialog', new FakeElement(doc, 'div'));
+      const { ref } = await env.run('waitForSelector', { selector: '#dialog', timeout: 0 });
+      setTimeout(() => dialog.remove(), 150);
+
+      await expect(env.run('waitForSelector', { selector: ref, state: 'detached', timeout: 2000 })).resolves.toMatchObject({
+        success: true,
+      });
+    });
+
+    it('fails with TIMEOUT and gives the state', async () => {
+      doc.add('.spinner', new FakeElement(doc, 'div'));
+
+      await expect(env.run('waitForSelector', { selector: '.spinner', state: 'detached', timeout: 50 })).rejects.toMatchObject({
+        code: 'TIMEOUT',
+        message: 'Timeout 50ms waiting for selector ".spinner" to be detached',
+      });
+    });
+
+    it('rejects an invalid state', async () => {
+      await expect(env.run('waitForSelector', { selector: '#a', state: 'gone' })).rejects.toMatchObject({
+        code: 'INVALID_STATE',
+      });
+    });
+  });
+
+  describe('waitForFunction', () => {
+    let page: Record<string, any>;
+
+    beforeEach(() => {
+      page = env.window;
+    });
+
+    it('waits until an expression is truthy and returns its value', async () => {
+      setTimeout(() => (page.items = 3), 150);
+
+      await expect(env.run('waitForFunction', { code: 'window.items > 2 && window.items', timeout: 2000 })).resolves.toEqual({
+        success: true,
+        value: 3,
+      });
+    });
+
+    it('accepts a function body with return', async () => {
+      page.ready = true;
+
+      await expect(env.run('waitForFunction', { code: 'const ok = window.ready; return ok;' })).resolves.toEqual({
+        success: true,
+        value: true,
+      });
+    });
+
+    it('calls a function', async () => {
+      page.count = 5;
+
+      await expect(env.run('waitForFunction', { code: '() => window.count === 5' })).resolves.toEqual({
+        success: true,
+        value: true,
+      });
+    });
+
+    it('awaits a promise', async () => {
+      await expect(env.run('waitForFunction', { code: 'Promise.resolve("done")' })).resolves.toEqual({
+        success: true,
+        value: 'done',
+      });
+    });
+
+    it('fails with EVAL_ERROR when the code throws', async () => {
+      await expect(env.run('waitForFunction', { code: 'window.missing.value' })).rejects.toMatchObject({
+        code: 'EVAL_ERROR',
+      });
+    });
+
+    it('fails with TIMEOUT when the condition stays false', async () => {
+      await expect(env.run('waitForFunction', { code: 'false', timeout: 50, polling: 10 })).rejects.toMatchObject({
+        code: 'TIMEOUT',
+        message: 'Timeout 50ms waiting for function: false',
+      });
+    });
+  });
+
+  describe('waitForNetworkIdle', () => {
+    it('waits until no new resource loads for the idle time', async () => {
+      const timer = setInterval(() => doc.resources.push({}), 50);
+      setTimeout(() => clearInterval(timer), 200);
+      const start = Date.now();
+
+      await env.run('waitForNetworkIdle', { idleTime: 150, timeout: 2000 });
+
+      expect(Date.now() - start).toBeGreaterThanOrEqual(300);
+    });
+
+    it('waits for the document to be complete', async () => {
+      doc.readyState = 'interactive';
+
+      await expect(env.run('waitForNetworkIdle', { idleTime: 0, timeout: 100 })).rejects.toMatchObject({
+        code: 'TIMEOUT',
+      });
     });
   });
 });
