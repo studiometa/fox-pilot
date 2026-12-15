@@ -18,7 +18,7 @@ export const DEFAULT_MCP_SESSION = 'mcp';
 /**
  * Get the default session name of a CLI command
  */
-export function getDefaultSessionName(command: string | undefined): string {
+export function getDefaultSessionName(command?: string): string {
   return command === 'mcp' ? DEFAULT_MCP_SESSION : DEFAULT_CLI_SESSION;
 }
 
