@@ -51,6 +51,8 @@ fox-pilot forward                  # Go forward
 fox-pilot reload                   # Reload page
 ```
 
+These commands wait for the page load. You do not need `wait` after `open`. Add `--wait-until domcontentloaded` for slow pages.
+
 ### Snapshot (Element Discovery)
 
 The snapshot command returns an accessibility tree with refs for each element:
@@ -135,8 +137,13 @@ fox-pilot screenshot -f [path]     # Full page screenshot
 fox-pilot wait <selector>          # Wait for element visible
 fox-pilot wait 2000                # Wait 2 seconds
 fox-pilot wait --text "Welcome"    # Wait for text
-fox-pilot wait --url "**/success"  # Wait for URL pattern
+fox-pilot wait --url "**/success"  # Wait for URL pattern (glob, /regex/ or part)
+fox-pilot wait .spinner --state hidden  # Wait until an element is hidden
+fox-pilot wait --load networkidle  # Wait until the page loads no new resource
+fox-pilot wait --fn "document.querySelectorAll('.item').length > 10"
 ```
+
+After a click that starts a navigation, use `wait --url` or `wait --load`.
 
 ### Semantic Locators (find command)
 
@@ -257,7 +264,8 @@ fox-pilot snapshot -i
 | `--tab-id <id>`    | Target this tab, not the agent tab |
 | `--session <name>` | Session name (own agent tab) |
 | `--force`          | Skip the actionability checks |
-| `--timeout <ms>`   | Wait time for actionability (default 2000) |
+| `--timeout <ms>`   | Time limit: actions (default 2000), navigations and waits (default 30000) |
+| `--wait-until <e>` | Navigation: `load`, `domcontentloaded`, `commit`, `none` |
 | `-f, --full`       | Full page screenshot      |
 | `-i, --interactive`| Interactive elements only |
 | `-c, --compact`    | Compact snapshot          |

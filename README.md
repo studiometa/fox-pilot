@@ -96,6 +96,8 @@ fox-pilot forward           # Go forward
 fox-pilot reload            # Reload page
 ```
 
+Navigation commands return when the page is loaded (the `load` event). Use `--wait-until domcontentloaded`, `--wait-until commit` (the browser receives the new page) or `--wait-until none` to return earlier, and `--timeout <ms>` to change the time limit (default: 30000). A failed navigation fails with `NAVIGATION_FAILED`, a slow one with `TIMEOUT`.
+
 #### Accessibility Snapshot
 
 ```bash
@@ -172,10 +174,17 @@ fox-pilot screenshot -f              # Full page screenshot
 
 ```bash
 fox-pilot wait <selector>            # Wait for element visible
+fox-pilot wait .spinner --state hidden    # Wait for element hidden (or removed)
+fox-pilot wait "#modal" --state detached  # Wait for element removed
 fox-pilot wait 2000                  # Wait 2 seconds
 fox-pilot wait --text "Success"      # Wait for text to appear
-fox-pilot wait --url "**/dashboard"  # Wait for URL pattern
+fox-pilot wait --url "**/dashboard"  # Wait for URL pattern, then the load
+fox-pilot wait --load networkidle    # Wait for load, domcontentloaded or networkidle
+fox-pilot wait --fn "window.appReady === true"  # Wait for a JavaScript condition
+fox-pilot wait --text "Done" --timeout 60000    # Change the time limit (default: 30000)
 ```
+
+URL patterns: a glob when the pattern contains `*` (`**` matches all characters, `*` matches all characters except `/`, the glob must match the full URL), a regular expression as `/source/flags`, else a part of the URL. `networkidle` waits until the page loads no new resource for 500 ms; it does not see requests that are still pending.
 
 #### Semantic Locators
 
@@ -234,7 +243,8 @@ fox-pilot eval "window.scrollY"
 | `--tab-id <id>` | Run the command in this tab, not in the agent tab |
 | `--session <name>` | Session name (default: `FOX_PILOT_SESSION` or `cli`) |
 | `--force` | Skip the actionability checks of an action |
-| `--timeout <ms>` | Time to wait for the element of an action to be actionable (default: 2000) |
+| `--timeout <ms>` | Time limit of an action (default: 2000), a navigation or a wait (default: 30000) |
+| `--wait-until <event>` | When a navigation returns: `load` (default), `domcontentloaded`, `commit` or `none` |
 | `--help` | Show help |
 | `--version` | Show version |
 
