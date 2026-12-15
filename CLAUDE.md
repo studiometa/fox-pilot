@@ -10,7 +10,8 @@ Firefox extension enabling remote browser control by coding agents (Claude, Curs
 - **Style**: Imperative mood, capitalize first letter (e.g., "Add feature", "Fix bug")
 - **AI commits**: Always include `Co-authored-by: Claude <claude@anthropic.com>` trailer
 - **Atomic commits**: One logical change per commit
-- **Releases**: Always run `npm run lint && npm run typecheck && npm run test` before creating the release tag and pushing
+- **Changelog**: Never edit `CHANGELOG.md`; add a fragment in `.changelog/` (see [Changelog](#changelog))
+- **Releases**: Never tag or bump versions by hand; each merge into `main` releases (see [Releases](#releases))
 
 ## Project Structure
 
@@ -44,6 +45,9 @@ fox-pilot/
 │   └── scripts/                 # Installation scripts
 │       └── src/
 │           └── install-host.ts
+├── .changelog/                  # Changelog fragments, folded into CHANGELOG.md at release
+├── .oxlintrc.json               # oxlint config (extends @studiometa/oxlint-config)
+├── .oxfmtrc.json                # oxfmt config
 ├── package.json                 # Workspace root with scripts
 ├── tsconfig.json                # Shared TypeScript config
 └── vitest.config.ts             # Test configuration
@@ -84,10 +88,49 @@ node packages/cli/dist/cli.js help
 npm run test
 npm run test:watch
 
-# Lint and type check
+# Lint (oxlint), fix, and lint with type information
 npm run lint
+npm run lint:fix
+npm run lint:types
+
+# Format (oxfmt)
+npm run format
+npm run format:check
+
+# Type check
 npm run typecheck
 ```
+
+Before you push, run `npm run lint && npm run typecheck && npm run test`. A pre-commit hook (husky, lint-staged) runs `oxlint --fix` on the staged files.
+
+## Changelog
+
+- **Never edit `CHANGELOG.md` directly.** Each pull request adds a fragment `.changelog/<slug>.md` (slug = branch name without its prefix, e.g. `feature/console-errors` → `console-errors.md`)
+- A fragment only contains `### Added|Changed|Deprecated|Removed|Fixed|Security|Dependencies` headings, each followed by its entries: no `#`/`##` heading, no front matter
+- **Do not write the pull request number**: the release appends ` ([#N])` and its link definition from the merged pull request that added the fragment
+- Prefix entries with the package name when relevant: `**CLI**: ...`, `**Client**: ...`, `**Native host**: ...`, `**Extension**: ...`
+- Mark a breaking change with `Breaking: ` at the start of the entry (after the package prefix)
+- Keep entries concise, on one line, in English imperative: Add, Fix, Update, Remove
+- The `Changelog` check fails when a pull request changes `packages/**` without a fragment; set the `no-changelog` label for changes that users do not see (tests, refactors, tooling)
+- Format and tooling: [`weareikko/changelog`](https://github.com/weareikko/changelog)
+
+```markdown
+### Added
+
+- **CLI**: Add the `--json` option to `get`
+
+### Fixed
+
+- **Extension**: Fix the accessible name of buttons with an icon only
+```
+
+## Releases
+
+- Each merge into `main` releases with the `Release` workflow (`.github/workflows/publish.yml`): after the tests, the `weareikko/changelog` action folds `.changelog/` into `CHANGELOG.md`, sets the version with `npm version --workspaces --include-workspace-root` (the `postversion` script, `scripts/version-sync.js`, syncs the native host platform packages, the extension manifest and the `@fox-pilot/*` dependency ranges), commits `Release <version>`, tags (no `v` prefix), pushes and creates the GitHub release. Then it builds the native host binaries from the tag and publishes the packages to npm. Without a fragment, nothing is released
+- The version follows the fragments: on 0.x, a breaking entry gives a minor version and any other entry a patch version (from 1.0.0: breaking → major, `Added` → minor, other → patch)
+- Force a bump with a manual run: `gh workflow run publish.yml -f version=minor` (or `patch` / `major`)
+- Prereleases: add `.changelog/prerelease` with one identifier (`alpha`, `beta` or `rc`); remove it to release the stable version. A prerelease goes to the `next` npm dist-tag
+- npm trusted publishing (OIDC, no npm token) is bound to `publish.yml`: keep the release and publish jobs in that file. After a failed publish, use "Re-run failed jobs": the publish step skips the versions that npm already has
 
 ## Architecture Notes
 
