@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { parseArgs, parseGlobalOptions } from './args.ts';
+import { DEFAULT_CLI_SESSION, resolveSessionName } from './session.ts';
 
 describe('parseArgs', () => {
   describe('positional arguments', () => {
@@ -196,5 +197,26 @@ describe('CLI commands', () => {
       const fullUrl = url.startsWith('http') ? url : `https://${url}`;
       expect(fullUrl).toBe('https://example.com');
     });
+  });
+});
+
+describe('sessions', () => {
+  it('should parse the --session flag', () => {
+    const result = parseArgs(['open', 'example.com', '--session', 'agent-2']);
+    expect(result.args).toEqual(['open', 'example.com']);
+    expect(result.flags).toEqual({ session: 'agent-2' });
+  });
+
+  it('should use the --session flag first', () => {
+    expect(resolveSessionName('from-flag', 'from-env')).toBe('from-flag');
+  });
+
+  it('should use FOX_PILOT_SESSION without the flag', () => {
+    expect(resolveSessionName(undefined, 'from-env')).toBe('from-env');
+  });
+
+  it('should use the "cli" session by default, so invocations share a tab', () => {
+    expect(resolveSessionName()).toBe(DEFAULT_CLI_SESSION);
+    expect(resolveSessionName('', '')).toBe('cli');
   });
 });

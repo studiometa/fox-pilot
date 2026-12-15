@@ -78,6 +78,10 @@ TABS:
   tab close [id]                Close tab (default: agent tab)
   tab <index>                   Make tab the agent tab (not activated)
 
+SESSIONS:
+  session                       Show the session and its agent tab
+  session release               Release the session (the tab stays open)
+
 INSTALLATION:
   install                       Install native messaging host
   uninstall                     Uninstall native messaging host
@@ -93,10 +97,13 @@ OPTIONS:
                                   window: separate window without focus
                                   group:  background tab in a "Fox Pilot" group
   --tab-id <id>                 Run the command in this tab, not the agent tab
+  --session <name>              Session name (default: $FOX_PILOT_SESSION or "cli")
+                                Each session has its own agent tab
 
 AGENT TAB:
   Commands run in a tab of their own, not in the tab you look at.
-  The first command opens it. If you close it, the next command opens a new one.
+  The first command opens it. Each session (--session) has its own agent tab.
+  If you close it, commands fail with TAB_GONE until open or tab new opens a new one.
 
 SELECTORS:
   @e1, @e2, ...                 Refs from snapshot (recommended)
@@ -113,6 +120,7 @@ EXAMPLES:
   fox-pilot wait --text "Success"
   fox-pilot screenshot /tmp/result.png
   fox-pilot open example.com --tab-mode group
+  fox-pilot --session agent-2 open example.com
 `);
 }
 
