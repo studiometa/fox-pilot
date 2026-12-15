@@ -105,6 +105,13 @@ SESSIONS:
 CONTAINERS:
   container                     List Firefox containers
 
+FRAMES:
+  frame                         List frames of the tab (→ marks the selected frame)
+  frame <frameId>               Run next commands in this frame (iframe)
+  frame main                    Run next commands in the main frame
+  Snapshots mark iframes with [frameId=N]. Refs (@e1) belong to the frame
+  of their snapshot. A new page in the tab selects the main frame again.
+
 INSTALLATION:
   install                       Install native messaging host
   uninstall                     Uninstall native messaging host
@@ -128,6 +135,7 @@ OPTIONS:
                                              removed by "session release"
                                   <name>:    container with this name (created
                                              when missing) or cookie store ID
+  --frame <frameId>             Run the command in this frame (see 'frame')
 
 AGENT TAB:
   Commands run in a tab of their own, not in the tab you look at.
@@ -153,6 +161,7 @@ EXAMPLES:
   fox-pilot open example.com --container "Fox Pilot"
   fox-pilot open example.com --tab-mode group
   fox-pilot --session agent-2 open example.com
+  fox-pilot click @e2 --frame 5
 `);
 }
 
