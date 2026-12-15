@@ -877,6 +877,18 @@ describe('background agent tab', () => {
       expect(message.params.timeout).toBeGreaterThan(4000);
     });
 
+    it('waits for network idle in the agent tab of a session', async () => {
+      await env.runAs('a', 'navigate', { url: 'https://example.com' });
+
+      await env.runAs('a', 'waitForLoadState', { state: 'networkidle', timeout: 5000 });
+
+      const call = env.browser.tabs.sendMessage.mock.calls.find(
+        ([, message]: [number, { action: string }]) => message.action === 'waitForNetworkIdle',
+      );
+      expect(call).toBeDefined();
+      expect(call[0]).toBe((await env.runAs('a', 'getConfig')).agentTabId);
+    });
+
     it('rejects an invalid state', async () => {
       await expect(env.run('waitForLoadState', { state: 'idle', tabId: 1 })).rejects.toMatchObject({
         code: 'INVALID_LOAD_STATE',
