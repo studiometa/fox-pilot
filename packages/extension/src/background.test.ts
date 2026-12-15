@@ -1049,6 +1049,35 @@ describe('background agent tab', () => {
 
       expect(env.browser.tabs.sendMessage.mock.calls[1][1].refBase).toBe(1);
     });
+
+    it('does not run an action again when the page unloads during the action', async () => {
+      env.browser.tabs.sendMessage.mockRejectedValueOnce(new Error('Message manager disconnected'));
+
+      await expect(env.run('click', { selector: '#next', tabId: 1 })).rejects.toMatchObject({ code: 'PAGE_UNLOADED' });
+      expect(env.browser.tabs.executeScript).not.toHaveBeenCalled();
+      expect(env.browser.tabs.sendMessage).toHaveBeenCalledTimes(1);
+    });
+
+    it('injects the content script when it is missing', async () => {
+      env.browser.tabs.sendMessage.mockRejectedValueOnce(
+        new Error('Could not establish connection. Receiving end does not exist.')
+      );
+
+      await env.run('click', { selector: '#button', tabId: 1 });
+
+      expect(env.browser.tabs.executeScript).toHaveBeenCalledWith(1, { file: 'content.js' });
+      expect(env.browser.tabs.sendMessage).toHaveBeenCalledTimes(2);
+    });
+
+    it('forwards the observe option of actions and press', async () => {
+      await env.run('press', { key: 'Enter', selector: '#q', observe: true, tabId: 1 });
+
+      expect(env.browser.tabs.sendMessage).toHaveBeenCalledWith(1, {
+        action: 'press',
+        params: { key: 'Enter', selector: '#q', observe: true },
+        refBase: 1,
+      });
+    });
   });
 });
 

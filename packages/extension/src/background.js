@@ -387,8 +387,8 @@ async function fill(params) {
   return executeInContentScript('fill', params);
 }
 
-async function press({ selector, key, ...target }) {
-  return executeInContentScript('press', { selector, key }, target);
+async function press(params) {
+  return executeInContentScript('press', params);
 }
 
 async function select(params) {
@@ -1441,6 +1441,9 @@ async function findAgentGroup(session, windowId) {
  */
 const nextRefNumbers = new Map();
 
+/** Errors of sendMessage when the page unloads while the action runs */
+const PAGE_UNLOAD_ERRORS = /Message manager disconnected|went out of scope/i;
+
 /**
  * Execute a command in the content script of the target tab
  * @param {string} action
@@ -1456,7 +1459,12 @@ async function executeInContentScript(action, params = {}, target = params) {
   let response;
   try {
     response = await browser.tabs.sendMessage(tab.id, message);
-  } catch {
+  } catch (error) {
+    if (PAGE_UNLOAD_ERRORS.test(error && error.message)) {
+      // The action ran, but the page unloaded before the response: do not
+      // run it again in the new page
+      throw createError('PAGE_UNLOADED', `The page unloaded during "${action}": take a new snapshot`);
+    }
     // Content script might not be loaded, try injecting it
     await browser.tabs.executeScript(tab.id, { file: 'content.js' });
     response = await browser.tabs.sendMessage(tab.id, message);

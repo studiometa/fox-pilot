@@ -1190,6 +1190,12 @@ describe('content script actions', () => {
       return { docs, buttons, terms };
     }
 
+    /** Put an element below the page built by buildPage() */
+    const below = <T extends FakeElement>(element: T): T => {
+      element.rect = { left: 10, top: 400, width: 100, height: 20 };
+      return element;
+    };
+
     const refOf = (text: string, name: string) => new RegExp(`${name}.*\\[ref=(@e\\d+)\\]`).exec(text)![1]!;
 
     it('keeps the same ref for an element in all snapshots', async () => {
@@ -1304,6 +1310,52 @@ describe('content script actions', () => {
         const result = await env.run('snapshot', { delta: true });
 
         expect(result.delta).toBeNull();
+      });
+    });
+
+    describe('observe', () => {
+      it('returns the snapshot delta caused by an action', async () => {
+        const { buttons } = buildPage();
+        buttons[0]!.addEventListener('click', () => {
+          doc.add('#cart', below(new FakeElement(doc, 'a', { href: '/cart' }).append('Cart (1)')));
+        });
+        const { text } = await env.run('snapshot', { interactive: true });
+
+        const result = await env.run('click', { selector: refOf(text, '"Add to cart"'), observe: { interactive: true } });
+
+        expect(result.success).toBe(true);
+        expect(result.observed.added).toEqual([expect.stringMatching(/^link "Cart \(1\)" .*\[href="\/cart"\]$/)]);
+        expect(result.observed.text).toMatch(/^\+ link "Cart \(1\)"/);
+      });
+
+      it('updates the last snapshot', async () => {
+        const { buttons } = buildPage();
+        buttons[0]!.addEventListener('click', () => doc.add('#toast', below(new FakeElement(doc, 'button').append('Undo'))));
+        const { text } = await env.run('snapshot', { interactive: true });
+        await env.run('click', { selector: refOf(text, '"Add to cart"'), observe: { interactive: true } });
+
+        const result = await env.run('snapshot', { interactive: true, delta: true });
+
+        expect(result.text).toBe('(no changes)');
+      });
+
+      it('says when the page navigates', async () => {
+        doc.add('#next', new FakeElement(doc, 'button').append('Next')).addEventListener('click', () => {
+          setTimeout(() => env.window.dispatch('pagehide'), 10);
+        });
+
+        const result = await env.run('click', { selector: '#next', observe: true });
+
+        expect(result.observed).toMatchObject({ navigated: true, text: '(the page navigates: take a new snapshot)' });
+      });
+
+      it('does not send the observe option to the action', async () => {
+        buildPage();
+
+        await expect(env.run('hover', { selector: '#menu', observe: true })).resolves.toMatchObject({
+          success: true,
+          observed: { added: [], removed: [], changed: [] },
+        });
       });
     });
   });
