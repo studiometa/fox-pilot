@@ -125,6 +125,11 @@ INSTALLATION:
   install                       Install native messaging host
   uninstall                     Uninstall native messaging host
 
+BATCH:
+  batch [file]                  Run JSON commands in one round trip
+                                (reads stdin when no file is given)
+    --stop-on-error             Skip the commands after the first failure
+
 OTHER:
   eval <javascript>             Execute JavaScript
   help                          Show this help
@@ -172,6 +177,8 @@ EXAMPLES:
   fox-pilot --session agent-2 open example.com
   fox-pilot click @e2 --frame 5
   fox-pilot console --level warn,error
+  echo '[{"method":"navigate","params":{"url":"https://example.com"}},
+         {"method":"getTitle"}]' | fox-pilot batch
 `);
 }
 

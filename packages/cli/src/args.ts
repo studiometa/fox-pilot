@@ -44,6 +44,7 @@ const cliOptions = {
   force: { type: 'boolean' as const },
   observe: { type: 'boolean' as const },
   delta: { type: 'boolean' as const },
+  'stop-on-error': { type: 'boolean' as const },
 
   // String flags
   depth: { type: 'string' as const, short: 'd' },
