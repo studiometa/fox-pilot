@@ -45,3 +45,15 @@ export function error(message: string, code = 1): never {
   }
   process.exit(code);
 }
+
+/**
+ * Message of an error, with its code when it has one (for example
+ * "ELEMENT_COVERED: Element button is covered by div.overlay")
+ */
+export function formatError(err: unknown): string {
+  if (!(err instanceof Error)) {
+    return 'Unknown error';
+  }
+  const code = (err as Error & { code?: unknown }).code;
+  return typeof code === 'string' && code ? `${code}: ${err.message}` : err.message;
+}
