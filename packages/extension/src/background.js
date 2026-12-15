@@ -10,6 +10,31 @@ const NATIVE_HOST_NAME = 'fox_pilot';
 let nativePort = null;
 let isConnected = false;
 
+// ============================================================================
+// Agent Tab State
+// ============================================================================
+
+/**
+ * Tab modes:
+ * - "window": agent tabs open in a separate, unfocused window.
+ * - "group": agent tabs open as background tabs in the user's current
+ *   window, inside a "Fox Pilot" tab group.
+ */
+const TAB_MODES = ['window', 'group'];
+const DEFAULT_TAB_MODE = 'window';
+const TAB_MODE_STORAGE_KEY = 'agentTabMode';
+const AGENT_GROUP_TITLE = 'Fox Pilot';
+const AGENT_GROUP_COLOR = 'orange';
+
+/** ID of the tab that the agent controls */
+let agentTabId = null;
+/** ID of the window that holds agent tabs in "window" mode */
+let agentWindowId = null;
+/** ID of the tab group that holds agent tabs in "group" mode */
+let agentGroupId = null;
+/** Pending agent tab creation, so that parallel commands share one tab */
+let agentTabPromise = null;
+
 /**
  * Connect to native messaging host
  */
@@ -89,6 +114,7 @@ async function executeCommand(method, params) {
     switchTab,
     newTab,
     closeTab,
+    getConfig,
 
     // Snapshot
     snapshot,
@@ -154,24 +180,26 @@ async function executeCommand(method, params) {
 // Navigation Commands
 // ============================================================================
 
-async function navigate({ url }) {
-  const tab = await getActiveTab();
+async function navigate({ url, ...target }) {
+  const tab = await getTargetTab(target);
   await browser.tabs.update(tab.id, { url });
+  return { success: true, tabId: tab.id };
+}
+
+async function back(target = {}) {
+  const tab = await getTargetTab(target);
+  await browser.tabs.goBack(tab.id);
   return { success: true };
 }
 
-async function back() {
-  await browser.tabs.goBack();
+async function forward(target = {}) {
+  const tab = await getTargetTab(target);
+  await browser.tabs.goForward(tab.id);
   return { success: true };
 }
 
-async function forward() {
-  await browser.tabs.goForward();
-  return { success: true };
-}
-
-async function reload() {
-  const tab = await getActiveTab();
+async function reload(target = {}) {
+  const tab = await getTargetTab(target);
   await browser.tabs.reload(tab.id);
   return { success: true };
 }
@@ -184,23 +212,58 @@ async function getTabs() {
     title: tab.title,
     active: tab.active,
     windowId: tab.windowId,
+    agent: tab.id === agentTabId,
   }));
 }
 
+/**
+ * Make a tab the agent tab. The tab is not activated, so the user's view
+ * does not change.
+ */
 async function switchTab({ tabId }) {
-  await browser.tabs.update(tabId, { active: true });
-  return { success: true };
+  const tab = await getTabById(tabId);
+  agentTabId = tab.id;
+  return { success: true, tabId: tab.id };
 }
 
-async function newTab({ url } = {}) {
-  const tab = await browser.tabs.create({ url: url || 'about:blank' });
+/**
+ * Open a new tab for the agent (according to the tab mode) and make it the
+ * agent tab. The tab never becomes the active tab of the user's window.
+ */
+async function newTab({ url, tabMode } = {}) {
+  const mode = await resolveTabMode(tabMode);
+  const tab = await createAgentTab(mode, url);
   return { tabId: tab.id };
 }
 
 async function closeTab({ tabId } = {}) {
-  const id = tabId || (await getActiveTab()).id;
+  let id = tabId;
+  if (id === undefined || id === null) {
+    if (agentTabId === null) {
+      const error = new Error('No agent tab to close');
+      error.code = 'NO_AGENT_TAB';
+      throw error;
+    }
+    id = agentTabId;
+  }
   await browser.tabs.remove(id);
+  if (id === agentTabId) {
+    agentTabId = null;
+  }
   return { success: true };
+}
+
+/**
+ * Get the agent tab configuration
+ */
+async function getConfig({ tabMode } = {}) {
+  return {
+    tabMode: await resolveTabMode(tabMode),
+    defaultTabMode: await getStoredTabMode(),
+    agentTabId,
+    agentWindowId,
+    agentGroupId,
+  };
 }
 
 // ============================================================================
@@ -215,80 +278,80 @@ async function snapshot(params) {
 // DOM Query Command
 // ============================================================================
 
-async function query({ selector }) {
-  return executeInContentScript('query', { selector });
+async function query({ selector, ...target }) {
+  return executeInContentScript('query', { selector }, target);
 }
 
 // ============================================================================
 // DOM Interaction Commands
 // ============================================================================
 
-async function click({ selector }) {
-  return executeInContentScript('click', { selector });
+async function click({ selector, ...target }) {
+  return executeInContentScript('click', { selector }, target);
 }
 
-async function type({ selector, text }) {
-  return executeInContentScript('type', { selector, text });
+async function type({ selector, text, ...target }) {
+  return executeInContentScript('type', { selector, text }, target);
 }
 
-async function fill({ selector, text }) {
-  return executeInContentScript('fill', { selector, text });
+async function fill({ selector, text, ...target }) {
+  return executeInContentScript('fill', { selector, text }, target);
 }
 
-async function press({ selector, key }) {
-  return executeInContentScript('press', { selector, key });
+async function press({ selector, key, ...target }) {
+  return executeInContentScript('press', { selector, key }, target);
 }
 
-async function select({ selector, value, label }) {
-  return executeInContentScript('select', { selector, value, label });
+async function select({ selector, value, label, ...target }) {
+  return executeInContentScript('select', { selector, value, label }, target);
 }
 
-async function check({ selector }) {
-  return executeInContentScript('check', { selector });
+async function check({ selector, ...target }) {
+  return executeInContentScript('check', { selector }, target);
 }
 
-async function uncheck({ selector }) {
-  return executeInContentScript('uncheck', { selector });
+async function uncheck({ selector, ...target }) {
+  return executeInContentScript('uncheck', { selector }, target);
 }
 
 async function scroll(params) {
   return executeInContentScript('scroll', params);
 }
 
-async function hover({ selector }) {
-  return executeInContentScript('hover', { selector });
+async function hover({ selector, ...target }) {
+  return executeInContentScript('hover', { selector }, target);
 }
 
-async function upload({ selector, files }) {
-  return executeInContentScript('upload', { selector, files });
+async function upload({ selector, files, ...target }) {
+  return executeInContentScript('upload', { selector, files }, target);
 }
 
-async function getAttribute({ selector, attribute }) {
-  return executeInContentScript('getAttribute', { selector, attribute });
+async function getAttribute({ selector, attribute, ...target }) {
+  return executeInContentScript('getAttribute', { selector, attribute }, target);
 }
 
-async function getProperty({ selector, property }) {
-  return executeInContentScript('getProperty', { selector, property });
+async function getProperty({ selector, property, ...target }) {
+  return executeInContentScript('getProperty', { selector, property }, target);
 }
 
-async function getValue({ selector }) {
-  return executeInContentScript('getValue', { selector });
+async function getValue({ selector, ...target }) {
+  return executeInContentScript('getValue', { selector }, target);
 }
 
 // ============================================================================
 // State Check Commands
 // ============================================================================
 
-async function isVisible({ selector }) {
-  return executeInContentScript('isVisible', { selector });
+async function isVisible({ selector, ...target }) {
+  return executeInContentScript('isVisible', { selector }, target);
 }
 
-async function isEnabled({ selector }) {
-  return executeInContentScript('isEnabled', { selector });
+async function isEnabled({ selector, ...target }) {
+  return executeInContentScript('isEnabled', { selector }, target);
 }
 
-async function isChecked({ selector }) {
-  return executeInContentScript('isChecked', { selector });
+async function isChecked({ selector, ...target }) {
+  return executeInContentScript('isChecked', { selector }, target);
 }
 
 // ============================================================================
@@ -315,35 +378,35 @@ async function findByPlaceholder(params) {
 // Data Extraction Commands
 // ============================================================================
 
-async function getHTML({ selector } = {}) {
-  return executeInContentScript('getHTML', { selector });
+async function getHTML({ selector, ...target } = {}) {
+  return executeInContentScript('getHTML', { selector }, target);
 }
 
-async function getText({ selector } = {}) {
-  return executeInContentScript('getText', { selector });
+async function getText({ selector, ...target } = {}) {
+  return executeInContentScript('getText', { selector }, target);
 }
 
-async function getUrl() {
-  const tab = await getActiveTab();
+async function getUrl(target = {}) {
+  const tab = await getTargetTab(target);
   return { url: tab.url };
 }
 
-async function getTitle() {
-  const tab = await getActiveTab();
+async function getTitle(target = {}) {
+  const tab = await getTargetTab(target);
   return { title: tab.title };
 }
 
-async function screenshot({ fullPage = false } = {}) {
-  const tab = await getActiveTab();
-
+async function screenshot({ fullPage = false, ...target } = {}) {
   if (fullPage) {
     // Full page screenshot requires content script
-    return executeInContentScript('screenshot', { fullPage: true });
+    return executeInContentScript('screenshot', { fullPage: true }, target);
   }
 
-  const dataUrl = await browser.tabs.captureVisibleTab(tab.windowId, {
-    format: 'png',
-  });
+  const tab = await getTargetTab(target);
+
+  // captureTab works on tabs that are not visible (background tab or
+  // unfocused window), unlike captureVisibleTab.
+  const dataUrl = await browser.tabs.captureTab(tab.id, { format: 'png' });
 
   return { dataUrl };
 }
@@ -352,20 +415,20 @@ async function screenshot({ fullPage = false } = {}) {
 // JavaScript Execution
 // ============================================================================
 
-async function evaluate({ code }) {
-  return executeInContentScript('evaluate', { code });
+async function evaluate({ code, ...target }) {
+  return executeInContentScript('evaluate', { code }, target);
 }
 
 // ============================================================================
 // Waiting Commands
 // ============================================================================
 
-async function waitForSelector({ selector, timeout = 30000 }) {
-  return executeInContentScript('waitForSelector', { selector, timeout });
+async function waitForSelector({ selector, timeout = 30000, ...target }) {
+  return executeInContentScript('waitForSelector', { selector, timeout }, target);
 }
 
-async function waitForText({ text, timeout = 30000 }) {
-  return executeInContentScript('waitForText', { text, timeout });
+async function waitForText({ text, timeout = 30000, ...target }) {
+  return executeInContentScript('waitForText', { text, timeout }, target);
 }
 
 async function wait({ ms }) {
@@ -378,35 +441,279 @@ async function wait({ ms }) {
 // ============================================================================
 
 /**
- * Get the currently active tab
- * @returns {Promise<browser.tabs.Tab>}
+ * Create an error with a code
+ * @param {string} code
+ * @param {string} message
+ * @returns {Error}
  */
-async function getActiveTab() {
-  const tabs = await browser.tabs.query({ active: true, currentWindow: true });
-  if (tabs.length === 0) {
-    const error = new Error('No active tab found');
-    error.code = 'NO_ACTIVE_TAB';
-    throw error;
-  }
-  return tabs[0];
+function createError(code, message) {
+  const error = new Error(message);
+  error.code = code;
+  return error;
 }
 
 /**
- * Execute a command in the content script
- * @param {string} action
- * @param {object} params
- * @returns {Promise<any>}
+ * Get the default tab mode from the extension storage
+ * @returns {Promise<'window' | 'group'>}
  */
-async function executeInContentScript(action, params) {
-  const tab = await getActiveTab();
+async function getStoredTabMode() {
+  try {
+    const stored = await browser.storage.local.get(TAB_MODE_STORAGE_KEY);
+    const mode = stored[TAB_MODE_STORAGE_KEY];
+    return TAB_MODES.includes(mode) ? mode : DEFAULT_TAB_MODE;
+  } catch {
+    return DEFAULT_TAB_MODE;
+  }
+}
+
+/**
+ * Resolve the tab mode: the mode sent with the command wins over the stored
+ * default.
+ * @param {string} [mode]
+ * @returns {Promise<'window' | 'group'>}
+ */
+async function resolveTabMode(mode) {
+  if (mode === undefined || mode === null) {
+    return getStoredTabMode();
+  }
+  if (!TAB_MODES.includes(mode)) {
+    throw createError(
+      'INVALID_TAB_MODE',
+      `Invalid tab mode: ${mode}. Use one of: ${TAB_MODES.join(', ')}`
+    );
+  }
+  return mode;
+}
+
+/**
+ * Get a tab by its ID
+ * @param {number} tabId
+ * @returns {Promise<browser.tabs.Tab>}
+ */
+async function getTabById(tabId) {
+  try {
+    return await browser.tabs.get(tabId);
+  } catch {
+    throw createError('TAB_NOT_FOUND', `Tab not found: ${tabId}`);
+  }
+}
+
+/**
+ * Get the tab that a command targets: the tab given with `tabId`, else the
+ * agent tab (created when necessary).
+ * @param {{ tabId?: number, tabMode?: string }} [target]
+ * @returns {Promise<browser.tabs.Tab>}
+ */
+async function getTargetTab({ tabId, tabMode } = {}) {
+  if (tabId !== undefined && tabId !== null) {
+    return getTabById(tabId);
+  }
+  return getAgentTab(tabMode);
+}
+
+/**
+ * Get the agent tab. Create it when it does not exist or was closed.
+ * @param {string} [tabMode]
+ * @returns {Promise<browser.tabs.Tab>}
+ */
+async function getAgentTab(tabMode) {
+  if (agentTabPromise) {
+    return agentTabPromise;
+  }
+
+  if (agentTabId !== null) {
+    try {
+      return await browser.tabs.get(agentTabId);
+    } catch {
+      agentTabId = null;
+    }
+  }
+
+  agentTabPromise = (async () => {
+    const mode = await resolveTabMode(tabMode);
+    return createAgentTab(mode);
+  })();
 
   try {
-    const response = await browser.tabs.sendMessage(tab.id, { action, params });
+    return await agentTabPromise;
+  } finally {
+    agentTabPromise = null;
+  }
+}
+
+/**
+ * Create a tab for the agent according to the mode, and make it the agent tab.
+ * @param {'window' | 'group'} mode
+ * @param {string} [url]
+ * @returns {Promise<browser.tabs.Tab>}
+ */
+async function createAgentTab(mode, url) {
+  const tabUrl = url || 'about:blank';
+  const tab =
+    mode === 'group'
+      ? await createTabInAgentGroup(tabUrl)
+      : await createTabInAgentWindow(tabUrl);
+  agentTabId = tab.id;
+  return tab;
+}
+
+/**
+ * Mode "window": open the tab in the agent window. Create the window
+ * (unfocused) when it does not exist.
+ * @param {string} url
+ * @returns {Promise<browser.tabs.Tab>}
+ */
+async function createTabInAgentWindow(url) {
+  if (agentWindowId !== null) {
+    try {
+      await browser.windows.get(agentWindowId);
+      // The agent window is not focused, so the active tab of this window
+      // is not visible to the user. An active tab keeps normal rendering and
+      // timers, which helps page scripts and screenshots.
+      return await browser.tabs.create({ windowId: agentWindowId, url, active: true });
+    } catch {
+      agentWindowId = null;
+    }
+  }
+
+  const agentWindow = await createUnfocusedWindow(url);
+  agentWindowId = agentWindow.id;
+
+  const tab = agentWindow.tabs && agentWindow.tabs[0];
+  if (tab) {
+    return tab;
+  }
+  const [firstTab] = await browser.tabs.query({ windowId: agentWindow.id });
+  return firstTab;
+}
+
+/**
+ * Create a window without focus. If the browser refuses `focused: false`,
+ * create the window and give the focus back to the previous window.
+ * @param {string} url
+ * @returns {Promise<browser.windows.Window>}
+ */
+async function createUnfocusedWindow(url) {
+  try {
+    return await browser.windows.create({ url, focused: false });
+  } catch (error) {
+    console.warn('[Fox Pilot] Cannot create an unfocused window:', error);
+    const previous = await browser.windows.getLastFocused().catch(() => null);
+    const agentWindow = await browser.windows.create({ url });
+    if (previous && previous.id !== undefined) {
+      await browser.windows.update(previous.id, { focused: true }).catch(() => {});
+    }
+    return agentWindow;
+  }
+}
+
+/**
+ * Mode "group": open a background tab in the user's current window and put it
+ * in the "Fox Pilot" tab group.
+ * @param {string} url
+ * @returns {Promise<browser.tabs.Tab>}
+ */
+async function createTabInAgentGroup(url) {
+  const userWindow = await browser.windows
+    .getLastFocused({ windowTypes: ['normal'] })
+    .catch(() => null);
+
+  const createProperties = { url, active: false };
+  if (userWindow && userWindow.id !== undefined) {
+    createProperties.windowId = userWindow.id;
+  }
+
+  const tab = await browser.tabs.create(createProperties);
+  await addTabToAgentGroup(tab);
+  return tab;
+}
+
+/**
+ * Put a tab in the "Fox Pilot" tab group of its window. Do nothing when the
+ * tab group API is not available.
+ * @param {browser.tabs.Tab} tab
+ * @returns {Promise<void>}
+ */
+async function addTabToAgentGroup(tab) {
+  if (typeof browser.tabs.group !== 'function') {
+    console.warn('[Fox Pilot] Tab groups are not available, the agent tab is not grouped');
+    return;
+  }
+
+  try {
+    const groupId = await findAgentGroup(tab.windowId);
+    const options = groupId === null
+      ? { tabIds: [tab.id], createProperties: { windowId: tab.windowId } }
+      : { tabIds: [tab.id], groupId };
+
+    agentGroupId = await browser.tabs.group(options);
+
+    if (groupId === null && browser.tabGroups && typeof browser.tabGroups.update === 'function') {
+      await browser.tabGroups.update(agentGroupId, {
+        title: AGENT_GROUP_TITLE,
+        color: AGENT_GROUP_COLOR,
+      });
+    }
+  } catch (error) {
+    console.warn('[Fox Pilot] Failed to group the agent tab:', error);
+  }
+}
+
+/**
+ * Find the "Fox Pilot" tab group in a window
+ * @param {number} windowId
+ * @returns {Promise<number | null>}
+ */
+async function findAgentGroup(windowId) {
+  const tabGroups = browser.tabGroups;
+  if (!tabGroups) {
+    return null;
+  }
+
+  if (agentGroupId !== null && typeof tabGroups.get === 'function') {
+    try {
+      const group = await tabGroups.get(agentGroupId);
+      if (group.windowId === windowId) {
+        return group.id;
+      }
+    } catch {
+      agentGroupId = null;
+    }
+  }
+
+  if (typeof tabGroups.query === 'function') {
+    try {
+      const groups = await tabGroups.query({ windowId, title: AGENT_GROUP_TITLE });
+      if (groups.length > 0) {
+        return groups[0].id;
+      }
+    } catch {
+      // Ignore, a new group is created
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Execute a command in the content script of the target tab
+ * @param {string} action
+ * @param {object} params
+ * @param {{ tabId?: number, tabMode?: string }} [target]
+ * @returns {Promise<any>}
+ */
+async function executeInContentScript(action, params = {}, target = params) {
+  const tab = await getTargetTab(target);
+  const { tabId, tabMode, ...actionParams } = params;
+  const message = { action, params: actionParams };
+
+  try {
+    const response = await browser.tabs.sendMessage(tab.id, message);
     return response;
   } catch {
     // Content script might not be loaded, try injecting it
     await browser.tabs.executeScript(tab.id, { file: 'content.js' });
-    return browser.tabs.sendMessage(tab.id, { action, params });
+    return browser.tabs.sendMessage(tab.id, message);
   }
 }
 
@@ -417,10 +724,32 @@ async function executeInContentScript(action, params) {
 // Connect to native host on startup
 connectToNativeHost();
 
+// Forget the agent tab, window or group when the user closes them, so that the
+// next command creates them again.
+browser.tabs.onRemoved.addListener((tabId) => {
+  if (tabId === agentTabId) {
+    agentTabId = null;
+  }
+});
+
+browser.windows.onRemoved.addListener((windowId) => {
+  if (windowId === agentWindowId) {
+    agentWindowId = null;
+  }
+});
+
+if (browser.tabGroups && browser.tabGroups.onRemoved) {
+  browser.tabGroups.onRemoved.addListener((group) => {
+    if (group && group.id === agentGroupId) {
+      agentGroupId = null;
+    }
+  });
+}
+
 // Listen for messages from popup
 browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.type === 'getStatus') {
-    sendResponse({ connected: isConnected });
+    sendResponse({ connected: isConnected, agentTabId });
   }
 });
 
