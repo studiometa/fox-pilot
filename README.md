@@ -289,7 +289,7 @@ fox-pilot errors                     # Uncaught errors and unhandled promise rej
 fox-pilot errors --clear             # Show the errors, then clear them
 ```
 
-A small script runs in each frame at `document_start`, before the scripts of the page. It wraps the console methods of the page and listens for uncaught errors and unhandled rejections. The extension keeps the last 1000 messages and 200 errors of each tab, also after the tab loads a new page, and removes them when the tab closes.
+A small script runs in each frame at `document_start`, before the scripts of the page. It wraps the console methods of the page and listens for uncaught errors and unhandled rejections. The extension keeps the last 1000 messages and 200 errors of each session tab (the agent tab of a session), also after the tab loads a new page, and removes them when the tab closes or no longer belongs to a session. It does not keep the messages of your own tabs.
 
 **Limits:** messages logged before the script runs are missed, for example in tabs that were open before the extension started, and on pages where extensions cannot run (`about:` pages, addons.mozilla.org). Messages from workers are not captured. In the browser devtools, the source of a wrapped console message shows the extension script, not the line of the page.
 

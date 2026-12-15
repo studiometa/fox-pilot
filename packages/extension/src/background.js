@@ -126,7 +126,9 @@ const MAX_PAGE_ERRORS = 200;
 
 /**
  * Console messages and page errors by tab ID, sent by console-hook.js. The
- * buffers survive navigation and are removed with the tab.
+ * buffers survive navigation and are removed with the tab. Only session tabs
+ * (the agent tab of a session, locked or not) have a buffer: the entries of
+ * the user's own tabs are dropped.
  * @type {Map<number, { messages: object[], errors: object[], droppedMessages: number, droppedErrors: number }>}
  */
 const consoleBuffers = new Map();
@@ -361,6 +363,7 @@ async function getTabs({ session } = {}) {
 async function switchTab({ tabId, session }) {
   const tab = await getTabById(tabId);
   claimTab(getSession(session), tab.id);
+  dropUnownedConsoleBuffers();
   return { success: true, tabId: tab.id };
 }
 
@@ -424,6 +427,7 @@ async function releaseSession({ forget = false, session } = {}) {
   const current = getSession(session);
   if (forget) {
     forgetSession(current);
+    dropUnownedConsoleBuffers();
     await removeSessionContainer(current.id);
   } else {
     current.active = false;
@@ -595,12 +599,27 @@ function matchesFrame(entry, frameId) {
 }
 
 /**
+ * Remove the console buffers of the tabs that no longer belong to a session
+ */
+function dropUnownedConsoleBuffers() {
+  for (const tabId of [...consoleBuffers.keys()]) {
+    if (!isSessionTab(tabId)) {
+      consoleBuffers.delete(tabId);
+    }
+  }
+}
+
+/**
  * Store entries sent by console-hook.js
  * @param {object[]} entries
  * @param {{ tab?: { id: number }, frameId?: number }} sender
  */
 function recordConsoleEntries(entries, sender) {
   if (!sender || !sender.tab || typeof sender.tab.id !== 'number' || !Array.isArray(entries)) {
+    return;
+  }
+  // Keep the entries of session tabs only, not the ones of the user's tabs
+  if (!isSessionTab(sender.tab.id)) {
     return;
   }
 
@@ -1644,6 +1663,16 @@ function findTabOwner(tabId) {
 }
 
 /**
+ * Check if a tab belongs to a session: the agent tab of a session, active
+ * (locked for other sessions) or released
+ * @param {number} tabId
+ * @returns {boolean}
+ */
+function isSessionTab(tabId) {
+  return findTabOwner(tabId) !== null;
+}
+
+/**
  * Check if a tab is the agent tab of another active session
  * @param {number} tabId
  * @param {Session} session
@@ -1694,6 +1723,7 @@ function releaseAllSessions() {
       session.active = false;
     }
   }
+  dropUnownedConsoleBuffers();
 }
 
 /**
