@@ -4,6 +4,7 @@
 - **Extension**: Add a tab lock: a session cannot act on the agent tab of another session (`TAB_LOCKED`)
 - **Client**: Add the `session` option, the `FOX_PILOT_SESSION` environment variable, `getSession()` and `releaseSession()`
 - **CLI**: Add the `--session` option and the `session` command
+- **Extension**: Open one agent window per session in the `window` mode, with the session in the window title, and one "Fox Pilot · <session>" tab group per session in the `group` mode; the agent window of an anonymous session closes when the session ends
 
 ### Changed
 

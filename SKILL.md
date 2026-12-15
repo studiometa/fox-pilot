@@ -145,15 +145,15 @@ fox-pilot tab                      # List tabs (→ marks the agent tab)
 fox-pilot tab new [url]            # New agent tab
 fox-pilot tab 2                    # Make tab 2 the agent tab (not activated)
 fox-pilot tab close                # Close the agent tab
-fox-pilot open example.com --tab-mode group  # Agent tab in a "Fox Pilot" tab group
+fox-pilot open example.com --tab-mode group  # Agent tab in a "Fox Pilot · <session>" tab group
 fox-pilot get title --tab-id 42    # Run one command in another tab
 ```
 
-Tab modes (`--tab-mode`, default from the extension popup): `window` opens the agent tab in a separate unfocused window; `group` opens it as a background tab in a "Fox Pilot" tab group of the user's window.
+Tab modes (`--tab-mode`, default from the extension popup): `window` opens the agent tab in a separate unfocused window, one window per session; `group` opens it as a background tab in a "Fox Pilot · <session>" tab group of the user's window, one group per session.
 
 ### Sessions
 
-Each session has its own agent tab. Use a session name per agent when several agents share the browser:
+Each session has its own agent tab, and its own agent window or tab group. Use a session name per agent when several agents share the browser:
 
 ```bash
 export FOX_PILOT_SESSION=my-agent  # Or: fox-pilot --session my-agent <command>

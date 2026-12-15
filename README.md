@@ -72,8 +72,8 @@ There are two tab modes. Select the default mode in the extension popup (default
 
 | Mode | Description |
 |------|-------------|
-| `window` | The agent tab opens in a separate window, without focus. Later agent tabs open in the same window. |
-| `group` | The agent tab opens as a background tab in your current window (never in an agent window), in a tab group named "Fox Pilot". If the tab group API is not available, the tab is not grouped. |
+| `window` | The agent tab opens in a separate window, without focus. Each session has its own agent window, and the window title starts with "Fox Pilot · <session>". Later agent tabs of the session open in the same window. |
+| `group` | The agent tab opens as a background tab in your current window (never in an agent window), in a tab group named "Fox Pilot · <session>", one group per session. If the tab group API is not available, the tab is not grouped. |
 
 On macOS, Firefox can come to the front when it opens the agent window, even if it was in the background. If Firefox had the focus, Fox Pilot gives the focus back to your window. Use the `group` mode to never open a window.
 
@@ -198,7 +198,7 @@ fox-pilot session                    # Show the session and its agent tab
 fox-pilot session release            # Release the session (the tab stays open)
 ```
 
-If you close the agent tab of a session, its commands fail with `TAB_GONE` until `open` or `tab new` opens a new tab. When the last client of a session disconnects, the tab stays open and is no longer locked. The next client with the same session name gets the tab back.
+If you close the agent tab of a session, its commands fail with `TAB_GONE` until `open` or `tab new` opens a new tab. When the last client of a session disconnects, the tab stays open and is no longer locked. The next client with the same session name gets the tab back, and its agent window. The agent window of an anonymous session closes when its client disconnects.
 
 #### JavaScript Execution
 

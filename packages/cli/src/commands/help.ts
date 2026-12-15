@@ -95,7 +95,7 @@ OPTIONS:
   --json                        Output as JSON
   --tab-mode <window|group>     Where to open the agent tab (default: popup setting)
                                   window: separate window without focus
-                                  group:  background tab in a "Fox Pilot" group
+                                  group:  background tab in a "Fox Pilot · <session>" group
   --tab-id <id>                 Run the command in this tab, not the agent tab
   --session <name>              Session name (default: $FOX_PILOT_SESSION or "cli")
                                 Each session has its own agent tab

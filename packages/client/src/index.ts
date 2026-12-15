@@ -11,7 +11,7 @@
  * await client.connect();
  *
  * // The agent works in its own tab: a separate window (default) or a
- * // background tab in a "Fox Pilot" tab group (`tabMode: 'group'`)
+ * // background tab in a "Fox Pilot · <session>" tab group (`tabMode: 'group'`)
  * await client.navigate('https://example.com');
  * await client.click('#button');
  * const { text } = await client.getText('.content');
@@ -85,8 +85,9 @@ function getAuthToken(): string | null {
 
 /**
  * Where the extension opens the agent tab:
- * - `window`: in a separate window, without focus
- * - `group`: as a background tab of the current window, in a "Fox Pilot" tab group
+ * - `window`: in a separate window of the session, without focus
+ * - `group`: as a background tab of the current window, in the "Fox Pilot · <session>"
+ *   tab group of the session
  */
 export type TabMode = 'window' | 'group';
 

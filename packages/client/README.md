@@ -63,8 +63,8 @@ There are two tab modes:
 
 | Mode | Description |
 |------|-------------|
-| `window` (default) | The agent tab opens in a separate window, without focus. Later agent tabs open in the same window. |
-| `group` | The agent tab opens as a background tab in your current window, in a tab group named "Fox Pilot". |
+| `window` (default) | The agent tab opens in a separate window, without focus. Each session has its own agent window, and the window title starts with "Fox Pilot · <session>". Later agent tabs of the session open in the same window. |
+| `group` | The agent tab opens as a background tab in your current window, in a tab group named "Fox Pilot · <session>", one group per session. |
 
 Set the default mode in the extension popup. Override it for one session with the `tabMode` option or with `setTabMode()`. The mode applies when the extension creates an agent tab. If you close the agent tab or its window, commands fail with `TAB_GONE` until `navigate()` or `newTab()` opens a new agent tab.
 
@@ -86,8 +86,8 @@ await client.screenshot({ tabId: 12 });
 
 Each client works in a session, and each session has its own agent tab. Several agents can work in the same Firefox at the same time without conflicts.
 
-- Without a session name, the client gets an anonymous session. The session ends when the client disconnects.
-- With a session name (`session` option or `FOX_PILOT_SESSION` environment variable), all clients with the same name share the same agent tab, also in different processes. When the last client of the session disconnects, the session keeps its tab for the next client with the same name.
+- Without a session name, the client gets an anonymous session. The session ends when the client disconnects, and its agent window closes.
+- With a session name (`session` option or `FOX_PILOT_SESSION` environment variable), all clients with the same name share the same agent tab, also in different processes. When the last client of the session disconnects, the session keeps its tab and its agent window for the next client with the same name.
 - A session cannot use the agent tab of another connected session: commands fail with `TAB_LOCKED`.
 - When the last client of a session disconnects, the agent tab stays open and is no longer locked.
 
