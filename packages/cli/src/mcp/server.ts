@@ -133,6 +133,8 @@ export async function startMcpServer(version: string, options: ClientOptions = {
   const transport = new StdioServerTransport();
 
   const closed = new Promise<void>((resolve) => {
+    // The MCP SDK transport has no addEventListener().
+    // oxlint-disable-next-line unicorn/prefer-add-event-listener
     transport.onclose = () => resolve();
     process.stdin.on('end', () => resolve());
     process.stdin.on('close', () => resolve());

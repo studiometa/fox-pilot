@@ -10,7 +10,7 @@ import { tools, getResultError } from './tools.ts';
  */
 function createFakeClient() {
   const fake = {
-    connect: vi.fn(async () => {}),
+    connect: vi.fn(async () => null),
     disconnect: vi.fn(),
     isConnected: vi.fn(() => true),
     navigate: vi.fn(async (_url: string, _options?: object) => ({ success: true, tabId: 7 })),
