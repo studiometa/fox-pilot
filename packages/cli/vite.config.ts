@@ -21,6 +21,8 @@ export default defineConfig({
         /^node:/,
         // Dependencies (will be resolved from node_modules at runtime)
         '@fox-pilot/client',
+        /^@modelcontextprotocol\/sdk/,
+        'zod',
       ],
       output: {
         banner: '#!/usr/bin/env node',

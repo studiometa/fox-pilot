@@ -60,6 +60,9 @@ import { evaluate } from './eval.ts';
 // Batch
 import { batch } from './batch.ts';
 
+// Agent Integration
+import { mcp } from './mcp.ts';
+
 // Installation
 import { install, uninstall } from './install.ts';
 
@@ -126,6 +129,9 @@ export const commands: Record<string, CommandHandler> = {
 
   // Batch
   batch,
+
+  // Agent Integration
+  mcp,
 
   // Installation
   install,

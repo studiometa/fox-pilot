@@ -121,6 +121,9 @@ CONSOLE & ERRORS:
   Capture starts when the page starts loading. Messages logged before
   (for example in a tab opened before the extension started) are missed.
 
+AGENTS:
+  mcp                           Start an MCP server on stdio
+
 INSTALLATION:
   install                       Install native messaging host
   uninstall                     Uninstall native messaging host

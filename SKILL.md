@@ -237,6 +237,17 @@ echo '[
 
 Method names are the client method names (`navigate`, `click`, `fill`, `getText`, `waitForSelector`, ...). Use a batch when you already know the selectors; snapshot first when you do not.
 
+## MCP Server
+
+When your agent supports MCP, you can use the same commands as MCP tools instead of shell commands:
+
+```bash
+fox-pilot mcp                       # Start the MCP server on stdio
+claude mcp add fox-pilot -- fox-pilot mcp   # Register it in Claude Code
+```
+
+The tools have a `browser_` prefix: `browser_navigate`, `browser_snapshot`, `browser_click`, `browser_fill`, `browser_press_key`, `browser_get_text`, `browser_screenshot`, `browser_wait_for`, `browser_tabs`, `browser_batch`, ... The workflow is the same: navigate, snapshot, act with refs.
+
 ## Selectors
 
 ### Refs (Recommended)
