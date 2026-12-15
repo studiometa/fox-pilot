@@ -282,6 +282,9 @@ async function executeCommand(method, params, sessionId) {
     findByLabel,
     findByText,
     findByPlaceholder,
+
+    // Batch
+    batch,
   };
 
   const handler = commands[method];
@@ -1260,6 +1263,99 @@ async function navigateAndWait(tabId, trigger, { waitUntil, timeout, startTimeou
   }
 
   return result(await done);
+}
+
+// ============================================================================
+// Batch Command
+// ============================================================================
+
+/**
+ * Run several commands in sequence, in one round trip.
+ *
+ * The `tabId` and `tabMode` of the batch apply to each command that does not
+ * set its own. A command fails when it throws, or when it returns an `error`
+ * (the content script reports errors this way).
+ *
+ * @param {object} params
+ * @param {Array<{ method: string, params?: object }>} params.commands
+ * @param {boolean} [params.stopOnError=false] Skip the commands after the first failure
+ * @param {number} [params.tabId]
+ * @param {string} [params.tabMode]
+ * @returns {Promise<{ success: boolean, results: Array<object> }>}
+ */
+async function batch({ commands, stopOnError = false, tabId, tabMode } = {}) {
+  if (!Array.isArray(commands)) {
+    throw createError('INVALID_PARAMS', 'batch requires a "commands" array');
+  }
+
+  const defaults = {};
+  if (tabId !== undefined && tabId !== null) {
+    defaults.tabId = tabId;
+  }
+  if (tabMode !== undefined && tabMode !== null) {
+    defaults.tabMode = tabMode;
+  }
+
+  const results = [];
+  let success = true;
+
+  for (let index = 0; index < commands.length; index++) {
+    const command = commands[index];
+    const method = command && command.method;
+
+    if (stopOnError && !success) {
+      results.push({ index, method, success: false, skipped: true });
+      continue;
+    }
+
+    let entry;
+    try {
+      if (typeof method !== 'string' || method === '') {
+        throw createError('INVALID_PARAMS', `Command ${index} has no method`);
+      }
+      if (method === 'batch') {
+        throw createError('INVALID_PARAMS', 'A batch cannot contain a batch');
+      }
+      const result = await executeCommand(method, { ...defaults, ...command.params });
+      const resultError = getResultError(result);
+      entry = resultError
+        ? { index, method, success: false, error: resultError }
+        : { index, method, success: true, result };
+    } catch (error) {
+      entry = {
+        index,
+        method,
+        success: false,
+        error: { code: error.code || 'UNKNOWN_ERROR', message: error.message },
+      };
+    }
+
+    if (!entry.success) {
+      success = false;
+    }
+    results.push(entry);
+  }
+
+  return { success, results };
+}
+
+/**
+ * Get the error that a command returned in its result, if any
+ * @param {any} result
+ * @returns {{ code: string, message: string } | null}
+ */
+function getResultError(result) {
+  if (!result || typeof result !== 'object' || !result.error) {
+    return null;
+  }
+  const { error } = result;
+  if (typeof error === 'string') {
+    return { code: 'COMMAND_ERROR', message: error };
+  }
+  return {
+    code: error.code || 'COMMAND_ERROR',
+    message: error.message || 'Unknown error',
+  };
 }
 
 // ============================================================================
