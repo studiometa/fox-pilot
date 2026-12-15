@@ -10,6 +10,8 @@
  * const client = new FoxPilotClient();
  * await client.connect();
  *
+ * // The agent works in its own tab: a separate window (default) or a
+ * // background tab in a "Fox Pilot" tab group (`tabMode: 'group'`)
  * await client.navigate('https://example.com');
  * await client.click('#button');
  * const { text } = await client.getText('.content');
@@ -81,23 +83,63 @@ function getAuthToken(): string | null {
 // Types
 // =============================================================================
 
+/**
+ * Where the extension opens the agent tab:
+ * - `window`: in a separate window, without focus
+ * - `group`: as a background tab of the current window, in a "Fox Pilot" tab group
+ */
+export type TabMode = 'window' | 'group';
+
+export const TAB_MODES: readonly TabMode[] = ['window', 'group'];
+
+/**
+ * Check that a value is a valid tab mode
+ */
+export function isTabMode(value: unknown): value is TabMode {
+  return typeof value === 'string' && (TAB_MODES as readonly string[]).includes(value);
+}
+
 export interface ClientOptions {
   url?: string;
   token?: string;
+  /**
+   * Tab mode for this session. Overrides the default mode set in the
+   * extension popup. Applies when the extension creates an agent tab.
+   */
+  tabMode?: TabMode;
+  /**
+   * Default tab for all commands. Without it, commands target the agent tab.
+   */
+  tabId?: number;
 }
 
-export interface SnapshotOptions {
+/**
+ * Target a specific tab instead of the agent tab
+ */
+export interface TabTargetOptions {
+  tabId?: number;
+}
+
+export interface AgentConfig {
+  tabMode: TabMode;
+  defaultTabMode: TabMode;
+  agentTabId: number | null;
+  agentWindowId: number | null;
+  agentGroupId: number | null;
+}
+
+export interface SnapshotOptions extends TabTargetOptions {
   interactive?: boolean;
   compact?: boolean;
   depth?: number | null;
   scope?: string | null;
 }
 
-export interface ScreenshotOptions {
+export interface ScreenshotOptions extends TabTargetOptions {
   fullPage?: boolean;
 }
 
-export interface ScrollOptions {
+export interface ScrollOptions extends TabTargetOptions {
   x?: number;
   y?: number;
   selector?: string;
@@ -105,21 +147,21 @@ export interface ScrollOptions {
   amount?: number;
 }
 
-export interface FindByRoleOptions {
+export interface FindByRoleOptions extends TabTargetOptions {
   name?: string;
   index?: number;
 }
 
-export interface FindByTextOptions {
+export interface FindByTextOptions extends TabTargetOptions {
   exact?: boolean;
   index?: number;
 }
 
-export interface FindByLabelOptions {
+export interface FindByLabelOptions extends TabTargetOptions {
   index?: number;
 }
 
-export interface FindByPlaceholderOptions {
+export interface FindByPlaceholderOptions extends TabTargetOptions {
   index?: number;
 }
 
@@ -129,6 +171,8 @@ export interface Tab {
   title: string;
   active: boolean;
   windowId: number;
+  /** True for the tab that the agent controls */
+  agent: boolean;
 }
 
 interface PendingRequest {
@@ -156,6 +200,8 @@ interface FoxPilotError extends Error {
 export class FoxPilotClient {
   private url: string;
   private token: string;
+  private tabMode: TabMode | undefined;
+  private tabId: number | undefined;
   private ws: WebSocket | null = null;
   private requestId = 0;
   private pendingRequests = new Map<string, PendingRequest>();
@@ -173,6 +219,28 @@ export class FoxPilotClient {
       );
     }
     this.token = token;
+
+    if (options.tabMode !== undefined) {
+      this.setTabMode(options.tabMode);
+    }
+    this.tabId = options.tabId;
+  }
+
+  /**
+   * Set the tab mode for this session. It is sent with each command.
+   */
+  setTabMode(mode: TabMode | undefined): void {
+    if (mode !== undefined && !isTabMode(mode)) {
+      throw new Error(`Invalid tab mode: ${String(mode)}. Use one of: ${TAB_MODES.join(', ')}`);
+    }
+    this.tabMode = mode;
+  }
+
+  /**
+   * Get the tab mode of this session (undefined: the extension default)
+   */
+  getTabMode(): TabMode | undefined {
+    return this.tabMode;
   }
 
   /**
@@ -246,7 +314,7 @@ export class FoxPilotClient {
         reject,
       });
 
-      this.ws.send(JSON.stringify({ id, method, params }));
+      this.ws.send(JSON.stringify({ id, method, params: this.withTarget(method, params) }));
 
       // Timeout after 30 seconds
       setTimeout(() => {
@@ -256,6 +324,29 @@ export class FoxPilotClient {
         }
       }, 30000);
     });
+  }
+
+  /**
+   * Add the session tab mode and default tab to the command params
+   */
+  private withTarget(method: string, params: object): object {
+    if (method === 'auth') {
+      return params;
+    }
+    const defaults: { tabMode?: TabMode; tabId?: number } = {};
+    if (this.tabMode !== undefined) {
+      defaults.tabMode = this.tabMode;
+    }
+    if (this.tabId !== undefined) {
+      defaults.tabId = this.tabId;
+    }
+    const result: Record<string, unknown> = { ...defaults };
+    for (const [key, value] of Object.entries(params)) {
+      if (value !== undefined) {
+        result[key] = value;
+      }
+    }
+    return result;
   }
 
   /**
@@ -305,96 +396,121 @@ export class FoxPilotClient {
   // Navigation
   // ===========================================================================
 
-  async navigate(url: string): Promise<{ success: boolean }> {
-    return this.send('navigate', { url });
+  async navigate(url: string, options: TabTargetOptions = {}): Promise<{ success: boolean; tabId: number }> {
+    return this.send('navigate', { url, ...options });
   }
 
-  async back(): Promise<{ success: boolean }> {
-    return this.send('back');
+  async back(options: TabTargetOptions = {}): Promise<{ success: boolean }> {
+    return this.send('back', options);
   }
 
-  async forward(): Promise<{ success: boolean }> {
-    return this.send('forward');
+  async forward(options: TabTargetOptions = {}): Promise<{ success: boolean }> {
+    return this.send('forward', options);
   }
 
-  async reload(): Promise<{ success: boolean }> {
-    return this.send('reload');
+  async reload(options: TabTargetOptions = {}): Promise<{ success: boolean }> {
+    return this.send('reload', options);
   }
 
+  // ===========================================================================
+  // Tabs
+  // ===========================================================================
+
+  /**
+   * List all tabs. The agent tab has `agent: true`.
+   */
   async getTabs(): Promise<Tab[]> {
     return this.send('getTabs');
   }
 
-  async switchTab(tabId: number): Promise<{ success: boolean }> {
+  /**
+   * Make a tab the agent tab. The tab is not activated: the user's view does
+   * not change.
+   */
+  async switchTab(tabId: number): Promise<{ success: boolean; tabId: number }> {
     return this.send('switchTab', { tabId });
   }
 
+  /**
+   * Open a tab for the agent (per tab mode, never active in the user's
+   * window) and make it the agent tab.
+   */
   async newTab(url?: string): Promise<{ tabId: number }> {
     return this.send('newTab', { url });
   }
 
+  /**
+   * Close a tab (default: the agent tab)
+   */
   async closeTab(tabId?: number): Promise<{ success: boolean }> {
     return this.send('closeTab', { tabId });
+  }
+
+  /**
+   * Get the tab mode and the agent tab, window and group IDs
+   */
+  async getConfig(): Promise<AgentConfig> {
+    return this.send('getConfig');
   }
 
   // ===========================================================================
   // DOM Interaction
   // ===========================================================================
 
-  async query(selector: string): Promise<{ count: number; elements: unknown[] }> {
-    return this.send('query', { selector });
+  async query(selector: string, options: TabTargetOptions = {}): Promise<{ count: number; elements: unknown[] }> {
+    return this.send('query', { selector, ...options });
   }
 
-  async click(selector: string): Promise<{ success: boolean }> {
-    return this.send('click', { selector });
+  async click(selector: string, options: TabTargetOptions = {}): Promise<{ success: boolean }> {
+    return this.send('click', { selector, ...options });
   }
 
-  async type(selector: string, text: string): Promise<{ success: boolean }> {
-    return this.send('type', { selector, text });
+  async type(selector: string, text: string, options: TabTargetOptions = {}): Promise<{ success: boolean }> {
+    return this.send('type', { selector, text, ...options });
   }
 
   async scroll(options: ScrollOptions = {}): Promise<{ success: boolean }> {
     return this.send('scroll', options);
   }
 
-  async scrollTo(selector: string): Promise<{ success: boolean }> {
-    return this.send('scroll', { selector });
+  async scrollTo(selector: string, options: TabTargetOptions = {}): Promise<{ success: boolean }> {
+    return this.send('scroll', { selector, ...options });
   }
 
-  async hover(selector: string): Promise<{ success: boolean }> {
-    return this.send('hover', { selector });
+  async hover(selector: string, options: TabTargetOptions = {}): Promise<{ success: boolean }> {
+    return this.send('hover', { selector, ...options });
   }
 
-  async fill(selector: string, text: string): Promise<{ success: boolean }> {
-    return this.send('fill', { selector, text });
+  async fill(selector: string, text: string, options: TabTargetOptions = {}): Promise<{ success: boolean }> {
+    return this.send('fill', { selector, text, ...options });
   }
 
-  async press(key: string, selector: string | null = null): Promise<{ success: boolean }> {
-    return this.send('press', { key, selector });
+  async press(key: string, selector: string | null = null, options: TabTargetOptions = {}): Promise<{ success: boolean }> {
+    return this.send('press', { key, selector, ...options });
   }
 
-  async select(selector: string, value: string): Promise<{ success: boolean; selectedValue: string; selectedText: string }> {
-    return this.send('select', { selector, value });
+  async select(selector: string, value: string, options: TabTargetOptions = {}): Promise<{ success: boolean; selectedValue: string; selectedText: string }> {
+    return this.send('select', { selector, value, ...options });
   }
 
-  async check(selector: string): Promise<{ success: boolean; checked: boolean }> {
-    return this.send('check', { selector });
+  async check(selector: string, options: TabTargetOptions = {}): Promise<{ success: boolean; checked: boolean }> {
+    return this.send('check', { selector, ...options });
   }
 
-  async uncheck(selector: string): Promise<{ success: boolean; checked: boolean }> {
-    return this.send('uncheck', { selector });
+  async uncheck(selector: string, options: TabTargetOptions = {}): Promise<{ success: boolean; checked: boolean }> {
+    return this.send('uncheck', { selector, ...options });
   }
 
-  async getAttribute(selector: string, attribute: string): Promise<{ value: string | null }> {
-    return this.send('getAttribute', { selector, attribute });
+  async getAttribute(selector: string, attribute: string, options: TabTargetOptions = {}): Promise<{ value: string | null }> {
+    return this.send('getAttribute', { selector, attribute, ...options });
   }
 
-  async getProperty(selector: string, property: string): Promise<{ value: unknown }> {
-    return this.send('getProperty', { selector, property });
+  async getProperty(selector: string, property: string, options: TabTargetOptions = {}): Promise<{ value: unknown }> {
+    return this.send('getProperty', { selector, property, ...options });
   }
 
-  async getValue(selector: string): Promise<{ value: string }> {
-    return this.send('getValue', { selector });
+  async getValue(selector: string, options: TabTargetOptions = {}): Promise<{ value: string }> {
+    return this.send('getValue', { selector, ...options });
   }
 
   // ===========================================================================
@@ -409,16 +525,16 @@ export class FoxPilotClient {
   // State Checks
   // ===========================================================================
 
-  async isVisible(selector: string): Promise<{ visible: boolean }> {
-    return this.send('isVisible', { selector });
+  async isVisible(selector: string, options: TabTargetOptions = {}): Promise<{ visible: boolean }> {
+    return this.send('isVisible', { selector, ...options });
   }
 
-  async isEnabled(selector: string): Promise<{ enabled: boolean }> {
-    return this.send('isEnabled', { selector });
+  async isEnabled(selector: string, options: TabTargetOptions = {}): Promise<{ enabled: boolean }> {
+    return this.send('isEnabled', { selector, ...options });
   }
 
-  async isChecked(selector: string): Promise<{ checked: boolean }> {
-    return this.send('isChecked', { selector });
+  async isChecked(selector: string, options: TabTargetOptions = {}): Promise<{ checked: boolean }> {
+    return this.send('isChecked', { selector, ...options });
   }
 
   // ===========================================================================
@@ -445,20 +561,20 @@ export class FoxPilotClient {
   // Data Extraction
   // ===========================================================================
 
-  async getHTML(selector?: string): Promise<{ html: string }> {
-    return this.send('getHTML', { selector });
+  async getHTML(selector?: string, options: TabTargetOptions = {}): Promise<{ html: string }> {
+    return this.send('getHTML', { selector, ...options });
   }
 
-  async getText(selector?: string): Promise<{ text: string }> {
-    return this.send('getText', { selector });
+  async getText(selector?: string, options: TabTargetOptions = {}): Promise<{ text: string }> {
+    return this.send('getText', { selector, ...options });
   }
 
-  async getUrl(): Promise<{ url: string }> {
-    return this.send('getUrl');
+  async getUrl(options: TabTargetOptions = {}): Promise<{ url: string }> {
+    return this.send('getUrl', options);
   }
 
-  async getTitle(): Promise<{ title: string }> {
-    return this.send('getTitle');
+  async getTitle(options: TabTargetOptions = {}): Promise<{ title: string }> {
+    return this.send('getTitle', options);
   }
 
   async screenshot(options: ScreenshotOptions = {}): Promise<{ dataUrl: string }> {
@@ -469,20 +585,20 @@ export class FoxPilotClient {
   // JavaScript Execution
   // ===========================================================================
 
-  async evaluate<T = unknown>(code: string): Promise<{ result: T } | { error: { code: string; message: string } }> {
-    return this.send('evaluate', { code });
+  async evaluate<T = unknown>(code: string, options: TabTargetOptions = {}): Promise<{ result: T } | { error: { code: string; message: string } }> {
+    return this.send('evaluate', { code, ...options });
   }
 
   // ===========================================================================
   // Waiting
   // ===========================================================================
 
-  async waitForSelector(selector: string, timeout = 30000): Promise<{ success: boolean; ref: string; element: unknown }> {
-    return this.send('waitForSelector', { selector, timeout });
+  async waitForSelector(selector: string, timeout = 30000, options: TabTargetOptions = {}): Promise<{ success: boolean; ref: string; element: unknown }> {
+    return this.send('waitForSelector', { selector, timeout, ...options });
   }
 
-  async waitForText(text: string, timeout = 30000): Promise<{ success: boolean; found: boolean }> {
-    return this.send('waitForText', { text, timeout });
+  async waitForText(text: string, timeout = 30000, options: TabTargetOptions = {}): Promise<{ success: boolean; found: boolean }> {
+    return this.send('waitForText', { text, timeout, ...options });
   }
 
   async wait(ms: number): Promise<{ success: boolean }> {

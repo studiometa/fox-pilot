@@ -461,6 +461,123 @@ describe('FoxPilotClient', () => {
     });
   });
 
+  describe('agent tab targeting', () => {
+    async function connect(options: ConstructorParameters<typeof FoxPilotClient>[0] = {}) {
+      const client = new FoxPilotClient(options);
+      const connectPromise = client.connect();
+
+      await vi.waitFor(() => expect(mockWsInstance).not.toBeNull());
+
+      setTimeout(() => {
+        const authMessage = JSON.parse(mockWsInstance!.sentMessages[0]!);
+        mockWsInstance!.receiveMessage({
+          id: authMessage.id,
+          success: true,
+          result: { authenticated: true },
+        });
+      }, 10);
+
+      await connectPromise;
+      return client;
+    }
+
+    async function lastSent(promise: Promise<unknown>, result: unknown = { success: true }) {
+      await vi.waitFor(() => expect(mockWsInstance!.sentMessages.length).toBeGreaterThan(1));
+      const sent = JSON.parse(mockWsInstance!.sentMessages.at(-1)!);
+      mockWsInstance!.receiveMessage({ id: sent.id, success: true, result });
+      await promise;
+      return sent;
+    }
+
+    it('should not send a tab mode by default', async () => {
+      const client = await connect();
+      const sent = await lastSent(client.navigate('https://example.com'));
+      expect(sent.params).toEqual({ url: 'https://example.com' });
+    });
+
+    it('should send the session tab mode with each command', async () => {
+      const client = await connect({ tabMode: 'group' });
+      const sent = await lastSent(client.click('#button'));
+      expect(sent.params).toEqual({ selector: '#button', tabMode: 'group' });
+    });
+
+    it('should not send the tab mode with the auth command', async () => {
+      await connect({ tabMode: 'window' });
+      const auth = JSON.parse(mockWsInstance!.sentMessages[0]!);
+      expect(auth.params).toEqual({ token: 'test-token' });
+    });
+
+    it('setTabMode() should change the tab mode of the session', async () => {
+      const client = await connect();
+      client.setTabMode('window');
+      expect(client.getTabMode()).toBe('window');
+      const sent = await lastSent(client.getUrl(), { url: 'https://example.com' });
+      expect(sent.params.tabMode).toBe('window');
+    });
+
+    it('should reject an invalid tab mode', () => {
+      expect(() => new FoxPilotClient({ tabMode: 'popup' as never })).toThrow('Invalid tab mode: popup');
+      const client = new FoxPilotClient();
+      expect(() => client.setTabMode('tab' as never)).toThrow('Invalid tab mode');
+    });
+
+    it('should send the default tabId of the client', async () => {
+      const client = await connect({ tabId: 42 });
+      const sent = await lastSent(client.reload());
+      expect(sent.params).toEqual({ tabId: 42 });
+    });
+
+    it('should let a per-call tabId override the client default', async () => {
+      const client = await connect({ tabId: 42 });
+      const sent = await lastSent(client.getText('#content', { tabId: 7 }), { text: '' });
+      expect(sent.params).toEqual({ selector: '#content', tabId: 7 });
+    });
+
+    it('should send tabId with option objects', async () => {
+      const client = await connect();
+      const sent = await lastSent(client.screenshot({ tabId: 3 }), { dataUrl: 'data:' });
+      expect(sent.method).toBe('screenshot');
+      expect(sent.params).toEqual({ tabId: 3 });
+    });
+
+    it('should send tabId with positional arguments', async () => {
+      const client = await connect();
+      const sent = await lastSent(client.press('Enter', '#input', { tabId: 5 }));
+      expect(sent.params).toEqual({ key: 'Enter', selector: '#input', tabId: 5 });
+    });
+
+    it('switchTab() should send switchTab command', async () => {
+      const client = await connect();
+      const sent = await lastSent(client.switchTab(12), { success: true, tabId: 12 });
+      expect(sent.method).toBe('switchTab');
+      expect(sent.params).toEqual({ tabId: 12 });
+    });
+
+    it('newTab() should send newTab command with the tab mode', async () => {
+      const client = await connect({ tabMode: 'group' });
+      const sent = await lastSent(client.newTab('https://example.com'), { tabId: 12 });
+      expect(sent.method).toBe('newTab');
+      expect(sent.params).toEqual({ url: 'https://example.com', tabMode: 'group' });
+    });
+
+    it('getTabs() should return tabs with the agent flag', async () => {
+      const client = await connect();
+      const tabs = [{ id: 1, url: 'https://example.com', title: 'Example', active: false, windowId: 2, agent: true }];
+      const promise = client.getTabs();
+      await lastSent(promise, tabs);
+      expect((await promise)[0]!.agent).toBe(true);
+    });
+
+    it('getConfig() should send getConfig command', async () => {
+      const client = await connect();
+      const config = { tabMode: 'window', defaultTabMode: 'window', agentTabId: 4, agentWindowId: 2, agentGroupId: null };
+      const promise = client.getConfig();
+      const sent = await lastSent(promise, config);
+      expect(sent.method).toBe('getConfig');
+      expect(await promise).toEqual(config);
+    });
+  });
+
   describe('event handling', () => {
     it('on() should register event handlers', async () => {
       const client = new FoxPilotClient();

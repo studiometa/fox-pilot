@@ -47,10 +47,39 @@ new FoxPilotClient(options?: ClientOptions)
 |--------|------|---------|-------------|
 | `url` | `string` | `'ws://localhost:9222'` | WebSocket server URL |
 | `token` | `string` | Auto-detected | Authentication token |
+| `tabMode` | `'window' \| 'group'` | Extension setting | Tab mode for this session (see [Agent Tab](#agent-tab)) |
+| `tabId` | `number` | Agent tab | Default tab for all commands |
 
 The token is automatically read from:
 1. `FOX_PILOT_TOKEN` environment variable
 2. `~/.config/fox-pilot/config.json` (generated on first use)
+
+### Agent Tab
+
+The agent does not use the tab that you look at. The extension opens a tab for the agent on the first command that needs one, and all commands go to this agent tab. You can browse in your own tabs while the agent works.
+
+There are two tab modes:
+
+| Mode | Description |
+|------|-------------|
+| `window` (default) | The agent tab opens in a separate window, without focus. Later agent tabs open in the same window. |
+| `group` | The agent tab opens as a background tab in your current window, in a tab group named "Fox Pilot". |
+
+Set the default mode in the extension popup. Override it for one session with the `tabMode` option or with `setTabMode()`. The mode applies when the extension creates an agent tab. If you close the agent tab or its window, the next command opens a new one.
+
+```typescript
+const client = new FoxPilotClient({ tabMode: 'group' });
+client.setTabMode('window');
+client.getTabMode(): TabMode | undefined
+await client.getConfig(): Promise<AgentConfig>
+```
+
+To target another tab, give `tabId` as the last argument (or in the options object) of a command:
+
+```typescript
+await client.click('#button', { tabId: 12 });
+await client.screenshot({ tabId: 12 });
+```
 
 ### Connection
 
@@ -62,20 +91,27 @@ client.disconnect(): void
 ### Navigation
 
 ```typescript
-await client.navigate(url: string): Promise<{ success: boolean }>
-await client.back(): Promise<{ success: boolean }>
-await client.forward(): Promise<{ success: boolean }>
-await client.reload(): Promise<{ success: boolean }>
+await client.navigate(url: string, options?: TabTargetOptions): Promise<{ success: boolean; tabId: number }>
+await client.back(options?: TabTargetOptions): Promise<{ success: boolean }>
+await client.forward(options?: TabTargetOptions): Promise<{ success: boolean }>
+await client.reload(options?: TabTargetOptions): Promise<{ success: boolean }>
 ```
 
 ### Tab Management
 
 ```typescript
 await client.getTabs(): Promise<Tab[]>
-await client.switchTab(tabId: number): Promise<{ success: boolean }>
+await client.switchTab(tabId: number): Promise<{ success: boolean; tabId: number }>
 await client.newTab(url?: string): Promise<{ tabId: number }>
 await client.closeTab(tabId?: number): Promise<{ success: boolean }>
 ```
+
+- `getTabs()` lists all tabs. The agent tab has `agent: true`.
+- `switchTab()` makes a tab the agent tab. It does not activate the tab, so your view does not change.
+- `newTab()` opens a tab for the agent (per tab mode, never active in your window) and makes it the agent tab.
+- `closeTab()` closes the agent tab when you give no `tabId`.
+
+All commands below accept an optional last argument `options?: TabTargetOptions` (`{ tabId?: number }`), or a `tabId` in their options object. It is left out of the signatures for clarity.
 
 ### DOM Interaction
 
@@ -144,6 +180,9 @@ await client.screenshot(options?: ScreenshotOptions): Promise<{ dataUrl: string 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
 | `fullPage` | `boolean` | `false` | Capture full page |
+| `tabId` | `number` | Agent tab | Tab to capture |
+
+Screenshots use `tabs.captureTab`, so they work when the agent tab is not visible.
 
 ### JavaScript Execution
 
@@ -154,8 +193,8 @@ await client.evaluate<T>(code: string): Promise<{ result: T } | { error: { code:
 ### Waiting
 
 ```typescript
-await client.waitForSelector(selector: string, timeout?: number): Promise<{ success: boolean; ref: string; element: unknown }>
-await client.waitForText(text: string, timeout?: number): Promise<{ success: boolean; found: boolean }>
+await client.waitForSelector(selector: string, timeout?: number, options?: TabTargetOptions): Promise<{ success: boolean; ref: string; element: unknown }>
+await client.waitForText(text: string, timeout?: number, options?: TabTargetOptions): Promise<{ success: boolean; found: boolean }>
 await client.wait(ms: number): Promise<{ success: boolean }>
 ```
 
@@ -195,6 +234,9 @@ Common error codes:
 - `ELEMENT_NOT_FOUND` - Selector didn't match any element
 - `TIMEOUT` - Operation timed out
 - `NOT_AUTHENTICATED` - Invalid or missing token
+- `TAB_NOT_FOUND` - No tab with the given `tabId`
+- `NO_AGENT_TAB` - `closeTab()` without `tabId` and there is no agent tab
+- `INVALID_TAB_MODE` - The tab mode is not `window` or `group`
 - `CONNECTION_CLOSED` - WebSocket connection lost
 
 ## License
