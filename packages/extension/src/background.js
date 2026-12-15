@@ -597,17 +597,24 @@ async function createTabInAgentWindow(url) {
  * @returns {Promise<browser.windows.Window>}
  */
 async function createUnfocusedWindow(url) {
+  const previous = await browser.windows.getLastFocused().catch(() => null);
+
+  let agentWindow;
   try {
-    return await browser.windows.create({ url, focused: false });
+    agentWindow = await browser.windows.create({ url, focused: false });
   } catch (error) {
     console.warn('[Fox Pilot] Cannot create an unfocused window:', error);
-    const previous = await browser.windows.getLastFocused().catch(() => null);
-    const agentWindow = await browser.windows.create({ url });
-    if (previous && previous.id !== undefined) {
-      await browser.windows.update(previous.id, { focused: true }).catch(() => null);
-    }
-    return agentWindow;
+    agentWindow = await browser.windows.create({ url });
   }
+
+  // Some systems (macOS) can focus the new window anyway: give the focus back
+  // to the window of the user when it had the focus. When Firefox was not the
+  // active application, do nothing: focusing a window would bring Firefox to
+  // the front.
+  if (previous && previous.id !== undefined && previous.focused && previous.id !== agentWindow.id) {
+    await browser.windows.update(previous.id, { focused: true }).catch(() => null);
+  }
+  return agentWindow;
 }
 
 /**

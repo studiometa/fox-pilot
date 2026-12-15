@@ -278,6 +278,21 @@ describe('background agent tab', () => {
       expect(env.tabs.get(config.agentTabId)!.windowId).toBe(config.agentWindowId);
     });
 
+    it('gives the focus back to the user window when the new window takes it', async () => {
+      await env.run('getUrl');
+
+      expect(env.browser.windows.create).toHaveBeenCalledWith({ url: 'about:blank', focused: false });
+      expect(env.browser.windows.update).toHaveBeenCalledWith(1, { focused: true });
+    });
+
+    it('does not focus a window when Firefox was not focused', async () => {
+      env.windows.get(1)!.focused = false;
+
+      await env.run('getUrl');
+
+      expect(env.browser.windows.update).not.toHaveBeenCalledWith(1, { focused: true });
+    });
+
     it('gives the focus back when the browser refuses an unfocused window', async () => {
       env.browser.windows.create.mockRejectedValueOnce(new Error('focused: false is not supported'));
 

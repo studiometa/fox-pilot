@@ -73,7 +73,9 @@ There are two tab modes. Select the default mode in the extension popup (default
 | Mode | Description |
 |------|-------------|
 | `window` | The agent tab opens in a separate window, without focus. Later agent tabs open in the same window. |
-| `group` | The agent tab opens as a background tab in your current window, in a tab group named "Fox Pilot". If the tab group API is not available, the tab is not grouped. |
+| `group` | The agent tab opens as a background tab in your current window (never in an agent window), in a tab group named "Fox Pilot". If the tab group API is not available, the tab is not grouped. |
+
+On macOS, Firefox can come to the front when it opens the agent window, even if it was in the background. If Firefox had the focus, Fox Pilot gives the focus back to your window. Use the `group` mode to never open a window.
 
 To use a different mode for one command, add `--tab-mode window` or `--tab-mode group`. The mode applies when Fox Pilot opens a new agent tab. If you close the agent tab, its window or its group, the next command opens a new one.
 
