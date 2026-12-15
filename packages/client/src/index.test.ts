@@ -880,4 +880,74 @@ describe('FoxPilotClient', () => {
       expect(serializeUrlPattern(/login$/i)).toBe('/login$/i');
     });
   });
+
+  describe('snapshots and observe', () => {
+    async function connect() {
+      const client = new FoxPilotClient();
+      const connectPromise = client.connect();
+
+      await vi.waitFor(() => expect(mockWsInstance).not.toBeNull());
+
+      setTimeout(() => {
+        const authMessage = JSON.parse(mockWsInstance!.sentMessages[0]!);
+        mockWsInstance!.receiveMessage({
+          id: authMessage.id,
+          success: true,
+          result: { authenticated: true },
+        });
+      }, 10);
+
+      await connectPromise;
+      return client;
+    }
+
+    async function lastSent(promise: Promise<unknown>, result: unknown = { success: true }) {
+      await vi.waitFor(() => expect(mockWsInstance!.sentMessages.length).toBeGreaterThan(1));
+      const sent = JSON.parse(mockWsInstance!.sentMessages.at(-1)!);
+      mockWsInstance!.receiveMessage({ id: sent.id, success: true, result });
+      await promise;
+      return sent;
+    }
+
+    it('snapshot() should send the delta option and return the delta', async () => {
+      const client = await connect();
+      const delta = { added: ['button "Close" [ref=@e9]'], removed: [], changed: [] };
+      const promise = client.snapshot({ interactive: true, delta: true });
+      const sent = await lastSent(promise, { tree: [], text: '+ button "Close" [ref=@e9]', refCount: 4, delta });
+
+      expect(sent.params).toEqual({ interactive: true, delta: true });
+      expect((await promise).delta).toEqual(delta);
+    });
+
+    it('click() should send the observe option and return the observed changes', async () => {
+      const client = await connect();
+      const observed = { added: ['dialog "Cart" [ref=@e12]'], removed: [], changed: [], text: '+ dialog "Cart" [ref=@e12]' };
+      const promise = client.click('@e4', { observe: { interactive: true } });
+      const sent = await lastSent(promise, { success: true, observed });
+
+      expect(sent.params).toEqual({ selector: '@e4', observe: { interactive: true } });
+      expect((await promise).observed).toEqual(observed);
+    });
+
+    it('press() should send the observe option', async () => {
+      const client = await connect();
+      const sent = await lastSent(client.press('Enter', '#search', { observe: true }));
+
+      expect(sent.params).toEqual({ key: 'Enter', selector: '#search', observe: true });
+    });
+
+    it('should reject a stale ref with STALE_REF', async () => {
+      const client = await connect();
+      const promise = client.click('@e3');
+      await vi.waitFor(() => expect(mockWsInstance!.sentMessages.length).toBeGreaterThan(1));
+      const sent = JSON.parse(mockWsInstance!.sentMessages.at(-1)!);
+      mockWsInstance!.receiveMessage({
+        id: sent.id,
+        success: false,
+        error: { code: 'STALE_REF', message: 'Ref @e3 is not from the current page' },
+      });
+
+      await expect(promise).rejects.toMatchObject({ code: 'STALE_REF' });
+    });
+  });
 });
