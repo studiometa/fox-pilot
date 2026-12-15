@@ -615,6 +615,39 @@ describe('FoxPilotClient', () => {
       expect((await promise)[0]!.agent).toBe(true);
     });
 
+    it('should send the default frameId of the client', async () => {
+      const client = await connect({ frameId: 7 });
+      const sent = await lastSent(client.click('@e1'));
+      expect(sent.params).toEqual({ selector: '@e1', frameId: 7 });
+    });
+
+    it('should let a per-call frameId override the client default', async () => {
+      const client = await connect({ frameId: 7 });
+      const sent = await lastSent(client.getText('#content', { frameId: 0 }), { text: '' });
+      expect(sent.params).toEqual({ selector: '#content', frameId: 0 });
+    });
+
+    it('getFrames() should send getFrames command', async () => {
+      const client = await connect();
+      const frames = {
+        tabId: 4,
+        selectedFrameId: 0,
+        frames: [{ frameId: 0, parentFrameId: -1, url: 'https://example.com/', selected: true }],
+      };
+      const promise = client.getFrames({ tabId: 4 });
+      const sent = await lastSent(promise, frames);
+      expect(sent.method).toBe('getFrames');
+      expect(sent.params).toEqual({ tabId: 4 });
+      expect(await promise).toEqual(frames);
+    });
+
+    it('selectFrame() should send selectFrame command with the frame ID', async () => {
+      const client = await connect({ frameId: 3 });
+      const sent = await lastSent(client.selectFrame(9), { success: true, tabId: 4, frameId: 9 });
+      expect(sent.method).toBe('selectFrame');
+      expect(sent.params).toEqual({ frameId: 9 });
+    });
+
     it('getConfig() should send getConfig command', async () => {
       const client = await connect();
       const config = { tabMode: 'window', defaultTabMode: 'window', agentTabId: 4, agentWindowId: 2, agentGroupId: null };

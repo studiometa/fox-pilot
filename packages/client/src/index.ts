@@ -152,13 +152,40 @@ export interface ClientOptions {
    * extension uses the agent tab as it is.
    */
   container?: ContainerOption;
+  /**
+   * Default frame for content script commands. Without it, commands use the
+   * frame selected with `selectFrame()` (default: the main frame).
+   */
+  frameId?: number;
 }
 
 /**
- * Target a specific tab instead of the agent tab
+ * Target a specific tab instead of the agent tab, and a specific frame of
+ * the tab. `frameId` applies to commands that run in the page (DOM,
+ * snapshot, evaluate, wait); tab-level commands (navigation, URL, title,
+ * visible screenshot) ignore it.
  */
 export interface TabTargetOptions {
   tabId?: number;
+  frameId?: number;
+}
+
+/**
+ * A frame of a tab. The main frame has `frameId: 0` and
+ * `parentFrameId: -1`.
+ */
+export interface Frame {
+  frameId: number;
+  parentFrameId: number;
+  url: string;
+  /** True for the frame that content script commands use */
+  selected: boolean;
+}
+
+export interface FramesResult {
+  tabId: number;
+  selectedFrameId: number;
+  frames: Frame[];
 }
 
 /**
@@ -353,6 +380,8 @@ export interface SnapshotResult {
   refCount: number;
   /** With `delta: true`: the changes, null without a previous snapshot */
   delta?: SnapshotDelta | null;
+  /** Frame of the snapshot (0: main frame) */
+  frameId?: number;
 }
 
 /**
@@ -453,6 +482,7 @@ export class FoxPilotClient {
   private sessionName: string | undefined;
   private session: string | null = null;
   private container: ContainerOption | undefined;
+  private frameId: number | undefined;
   private ws: WebSocket | null = null;
   private requestId = 0;
   private pendingRequests = new Map<string, PendingRequest>();
@@ -476,6 +506,7 @@ export class FoxPilotClient {
     }
     this.tabId = options.tabId;
     this.sessionName = options.session || process.env.FOX_PILOT_SESSION || undefined;
+    this.frameId = options.frameId;
 
     if (options.container !== undefined) {
       this.setContainer(options.container);
@@ -621,7 +652,7 @@ export class FoxPilotClient {
     if (method === 'auth') {
       return params;
     }
-    const defaults: { tabMode?: TabMode; tabId?: number; container?: ContainerOption } = {};
+    const defaults: { tabMode?: TabMode; tabId?: number; container?: ContainerOption; frameId?: number } = {};
     if (this.tabMode !== undefined) {
       defaults.tabMode = this.tabMode;
     }
@@ -630,6 +661,9 @@ export class FoxPilotClient {
     }
     if (this.container !== undefined) {
       defaults.container = this.container;
+    }
+    if (this.frameId !== undefined) {
+      defaults.frameId = this.frameId;
     }
     const result: Record<string, unknown> = { ...defaults };
     for (const [key, value] of Object.entries(params)) {
@@ -765,6 +799,26 @@ export class FoxPilotClient {
    */
   async getContainers(): Promise<Container[]> {
     return this.send('getContainers');
+  }
+
+  // ===========================================================================
+  // Frames
+  // ===========================================================================
+
+  /**
+   * List the frames of the tab (main frame and iframes, cross-origin
+   * included). The selected frame has `selected: true`.
+   */
+  async getFrames(options: Omit<TabTargetOptions, 'frameId'> = {}): Promise<FramesResult> {
+    return this.send('getFrames', options);
+  }
+
+  /**
+   * Select the frame that content script commands use in the tab (0: main
+   * frame). The extension resets the selection when the main frame navigates.
+   */
+  async selectFrame(frameId: number, options: Omit<TabTargetOptions, 'frameId'> = {}): Promise<{ success: boolean; tabId: number; frameId: number; url?: string }> {
+    return this.send('selectFrame', { ...options, frameId });
   }
 
   // ===========================================================================
