@@ -3,7 +3,7 @@
  */
 
 import { FoxPilotClient } from '@fox-pilot/client';
-import type { ClientOptions } from '@fox-pilot/client';
+import type { ClientOptions, FoxPilotError } from '@fox-pilot/client';
 import { error } from './output.ts';
 
 let client: FoxPilotClient | null = null;
@@ -34,15 +34,32 @@ export async function getClient(): Promise<FoxPilotClient> {
     await client.connect();
     return client;
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Unknown error';
-    error(
-      `Failed to connect to Fox Pilot: ${message}\n\n` +
-      `Troubleshooting:\n` +
-      `  1. Run 'fox-pilot install' to install the native messaging host\n` +
-      `  2. Install the Firefox extension: https://addons.mozilla.org/firefox/addon/fox-pilot/\n` +
-      `  3. Make sure Firefox is running with the extension enabled`
+    error(formatConnectionError(err));
+  }
+}
+
+/**
+ * Describe a connection error, with the steps to fix it
+ */
+export function formatConnectionError(err: unknown): string {
+  const message = err instanceof Error ? err.message : 'Unknown error';
+
+  if ((err as FoxPilotError | undefined)?.code === 'AUTH_FAILED') {
+    return (
+      `Failed to connect to Fox Pilot: the token is invalid (${message})\n\n` +
+      `Set FOX_PILOT_TOKEN (or --token) to the token of the native host. On the machine\n` +
+      `where Firefox runs, the token is in ~/.config/fox-pilot/config.json\n` +
+      `(%APPDATA%\\fox-pilot\\config.json on Windows).`
     );
   }
+
+  return (
+    `Failed to connect to Fox Pilot: ${message}\n\n` +
+    `Troubleshooting:\n` +
+    `  1. Run 'fox-pilot install' to install the native messaging host\n` +
+    `  2. Install the Firefox extension: https://addons.mozilla.org/firefox/addon/fox-pilot/\n` +
+    `  3. Make sure Firefox is running with the extension enabled`
+  );
 }
 
 export function disconnect(): void {

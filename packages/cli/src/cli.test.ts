@@ -10,7 +10,7 @@ import {
   parseTimeout,
 } from './args.ts';
 import { formatFrames, parseFrameArg } from './frames.ts';
-import { configureClient, getClientOptions } from './client.ts';
+import { configureClient, formatConnectionError, getClientOptions } from './client.ts';
 import { formatConsoleMessages, formatPageErrors, parseLevels } from './console.ts';
 import { formatError, reportAction, setOutputJson } from './output.ts';
 import { DEFAULT_CLI_SESSION, DEFAULT_MCP_SESSION, getDefaultSessionName, resolveSessionName } from './session.ts';
@@ -547,5 +547,20 @@ describe('sessions', () => {
     expect(getDefaultSessionName()).toBe(DEFAULT_CLI_SESSION);
     expect(resolveSessionName(undefined, undefined, getDefaultSessionName('mcp'))).toBe('mcp');
     expect(resolveSessionName('agent-1', undefined, getDefaultSessionName('mcp'))).toBe('agent-1');
+  });
+});
+
+describe('formatConnectionError', () => {
+  it('says that the token is invalid when the authentication fails', () => {
+    const err = Object.assign(new Error('Invalid token'), { code: 'AUTH_FAILED' });
+    const message = formatConnectionError(err);
+
+    expect(message).toContain('the token is invalid');
+    expect(message).toContain('FOX_PILOT_TOKEN');
+    expect(message).not.toContain('fox-pilot install');
+  });
+
+  it('gives the installation steps for other errors', () => {
+    expect(formatConnectionError(new Error('Connection refused'))).toContain("Run 'fox-pilot install'");
   });
 });
