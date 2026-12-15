@@ -321,6 +321,8 @@ The input can also be an object with options: `{ "commands": [...], "stopOnError
 
 ```bash
 fox-pilot mcp                 # Start an MCP server on stdio (see "MCP Server" below)
+fox-pilot skills              # Print the agent skill (SKILL.md) of this version
+fox-pilot skills --path       # Print the path of SKILL.md
 ```
 
 ### Options
@@ -412,6 +414,17 @@ The server reads the authentication token like the CLI: from the `FOX_PILOT_TOKE
 | `browser_batch` | Run several commands in one round trip |
 
 All page tools accept an optional `tabId`. Without it, they act on the agent tab.
+
+## Agent Skill
+
+The CLI package ships an agent skill (`SKILL.md`): a usage guide for coding agents that use the CLI. The guide matches the version of the CLI. To install it for Claude Code:
+
+```bash
+mkdir -p ~/.claude/skills/fox-pilot
+fox-pilot skills > ~/.claude/skills/fox-pilot/SKILL.md
+```
+
+Run the command again after you update the CLI. Other agents can read the guide with `fox-pilot skills`, or from the path that `fox-pilot skills --path` prints.
 
 ## Client Library
 

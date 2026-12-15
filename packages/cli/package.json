@@ -7,7 +7,8 @@
     "fox-pilot": "./dist/cli.js"
   },
   "files": [
-    "dist/"
+    "dist/",
+    "SKILL.md"
   ],
   "scripts": {
     "build": "vite build",
