@@ -112,6 +112,15 @@ FRAMES:
   Snapshots mark iframes with [frameId=N]. Refs (@e1) belong to the frame
   of their snapshot. A new page in the tab selects the main frame again.
 
+CONSOLE & ERRORS:
+  console                       Show console messages of the tab
+    --level <levels>            Filter: log, info, warn, error, debug (comma-separated)
+    --clear                     Clear the messages after showing them
+  errors                        Show uncaught errors and unhandled rejections
+    --clear                     Clear the errors after showing them
+  Capture starts when the page starts loading. Messages logged before
+  (for example in a tab opened before the extension started) are missed.
+
 INSTALLATION:
   install                       Install native messaging host
   uninstall                     Uninstall native messaging host
@@ -162,6 +171,7 @@ EXAMPLES:
   fox-pilot open example.com --tab-mode group
   fox-pilot --session agent-2 open example.com
   fox-pilot click @e2 --frame 5
+  fox-pilot console --level warn,error
 `);
 }
 

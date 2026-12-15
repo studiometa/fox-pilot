@@ -62,6 +62,8 @@ const cliOptions = {
   session: { type: 'string' as const },
   container: { type: 'string' as const },
   frame: { type: 'string' as const },
+  level: { type: 'string' as const },
+  clear: { type: 'boolean' as const },
 };
 
 const TAB_MODES: readonly TabMode[] = ['window', 'group'];

@@ -279,6 +279,20 @@ fox-pilot click @e2 --frame 5        # Run one command in frame 5
 
 The content script runs in all frames, cross-origin iframes included. `snapshot` marks each iframe with its frame ID, for example `- iframe "Payment" [ref=@e7] [frameId=5]`. Refs (`@e1`) belong to the frame of their snapshot: take a snapshot in the frame before you use its refs. When the main frame loads a new page, the extension selects the main frame again.
 
+#### Console & Errors
+
+```bash
+fox-pilot console                    # Console messages of the tab, oldest first
+fox-pilot console --level warn,error # Only some levels (log, info, warn, error, debug)
+fox-pilot console --clear            # Show the messages, then clear them
+fox-pilot errors                     # Uncaught errors and unhandled promise rejections
+fox-pilot errors --clear             # Show the errors, then clear them
+```
+
+A small script runs in each frame at `document_start`, before the scripts of the page. It wraps the console methods of the page and listens for uncaught errors and unhandled rejections. The extension keeps the last 1000 messages and 200 errors of each tab, also after the tab loads a new page, and removes them when the tab closes.
+
+**Limits:** messages logged before the script runs are missed, for example in tabs that were open before the extension started, and on pages where extensions cannot run (`about:` pages, addons.mozilla.org). Messages from workers are not captured. In the browser devtools, the source of a wrapped console message shows the extension script, not the line of the page.
+
 #### JavaScript Execution
 
 ```bash

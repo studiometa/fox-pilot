@@ -206,6 +206,17 @@ fox-pilot snapshot -i --frame 5    # Run one command in frame 5
 
 Snapshots mark iframes as `iframe "Name" [ref=@e7] [frameId=5]`, cross-origin iframes included. Refs belong to the frame of their snapshot: snapshot the frame before you use its refs.
 
+### Console & Errors
+
+```bash
+fox-pilot console                    # Console messages of the tab
+fox-pilot console --level warn,error # Filter by level
+fox-pilot console --clear            # Show, then clear
+fox-pilot errors                     # Uncaught errors and unhandled rejections
+```
+
+Capture starts when the page starts loading: messages from before (for example in tabs open before the extension started) are missed.
+
 ### JavaScript Execution
 
 ```bash
@@ -273,6 +284,8 @@ fox-pilot get attr ".product-link" "href"
 ### Debug Failed Interaction
 
 ```bash
+fox-pilot errors
+fox-pilot console --level warn,error
 fox-pilot screenshot /tmp/debug.png
 fox-pilot get url
 fox-pilot get title
@@ -297,6 +310,8 @@ fox-pilot snapshot -i
 | `-d, --depth <n>`  | Limit snapshot depth      |
 | `-s, --scope <sel>`| Scope snapshot to selector|
 | `--frame <id>`     | Run command in this frame |
+| `--level <levels>` | Console levels (comma list)|
+| `--clear`          | Clear console or errors   |
 
 ## Tips
 

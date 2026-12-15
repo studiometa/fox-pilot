@@ -9,6 +9,7 @@ import {
   parseTimeout,
 } from './args.ts';
 import { formatFrames, parseFrameArg } from './frames.ts';
+import { formatConsoleMessages, formatPageErrors, parseLevels } from './console.ts';
 import { formatError, reportAction, setOutputJson } from './output.ts';
 import { DEFAULT_CLI_SESSION, resolveSessionName } from './session.ts';
 
@@ -310,6 +311,60 @@ describe('frame command', () => {
   it('should show frames whose parent is not listed', () => {
     const text = formatFrames([{ frameId: 4, parentFrameId: 2, url: 'https://orphan.example/', selected: false }]);
     expect(text).toBe('  [4] https://orphan.example/');
+  });
+});
+
+describe('console command', () => {
+  it('should parse --level and --clear', () => {
+    const { args, flags } = parseArgs(['console', '--level', 'warn,error', '--clear']);
+    expect(args).toEqual(['console']);
+    expect(flags).toEqual({ level: 'warn,error', clear: true });
+    expect(parseLevels(flags.level)).toEqual(['warn', 'error']);
+  });
+
+  it('should return no levels without --level', () => {
+    expect(parseLevels()).toBeUndefined();
+  });
+
+  it('should reject an invalid level', () => {
+    expect(() => parseLevels('warn,verbose')).toThrow('Invalid --level: verbose');
+    expect(() => parseLevels(true)).toThrow('Invalid --level');
+  });
+
+  it('should format console messages', () => {
+    const text = formatConsoleMessages([
+      { level: 'log', text: 'hello', url: 'https://example.com/', frameId: 0, timestamp: 1 },
+      { level: 'error', text: 'failed', url: 'https://widget.example/', frameId: 7, timestamp: 2 },
+    ]);
+    expect(text).toBe('[log] hello\n[error] (frame 7) failed');
+  });
+
+  it('should format page errors with location and stack', () => {
+    const text = formatPageErrors([
+      {
+        type: 'uncaught',
+        message: 'TypeError: x is undefined',
+        source: 'https://example.com/app.js',
+        line: 3,
+        column: 7,
+        stack: 'run@https://example.com/app.js:3:7\n',
+        url: 'https://example.com/',
+        frameId: 0,
+        timestamp: 1,
+      },
+      {
+        type: 'unhandledrejection',
+        message: 'Unhandled promise rejection: nope',
+        url: 'https://example.com/',
+        frameId: 0,
+        timestamp: 2,
+      },
+    ]);
+    expect(text).toBe([
+      '✗ TypeError: x is undefined (https://example.com/app.js:3:7)',
+      '    run@https://example.com/app.js:3:7',
+      '✗ Unhandled promise rejection: nope',
+    ].join('\n'));
   });
 });
 
