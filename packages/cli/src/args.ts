@@ -19,6 +19,8 @@ export interface ParsedArgs {
 }
 
 export interface GlobalOptions {
+  url?: string;
+  token?: string;
   tabMode?: TabMode;
   tabId?: number;
   container?: string;
@@ -61,6 +63,9 @@ const cliOptions = {
   fn: { type: 'string' as const },
   'tab-mode': { type: 'string' as const },
   'tab-id': { type: 'string' as const },
+  // Connection: --endpoint, not --url, which is the URL pattern of "wait --url"
+  endpoint: { type: 'string' as const },
+  token: { type: 'string' as const },
   session: { type: 'string' as const },
   container: { type: 'string' as const },
   frame: { type: 'string' as const },
@@ -108,8 +113,8 @@ export function parseArgs(argv: string[]): ParsedArgs {
 }
 
 /**
- * Read the options that apply to all commands (--tab-mode, --tab-id,
- * --container, --frame)
+ * Read the options that apply to all commands (--endpoint, --token,
+ * --tab-mode, --tab-id, --container, --frame)
  *
  * @param flags - Parsed flags
  * @returns Client options
@@ -117,6 +122,24 @@ export function parseArgs(argv: string[]): ParsedArgs {
  */
 export function parseGlobalOptions(flags: Flags): GlobalOptions {
   const options: GlobalOptions = {};
+
+  const endpoint = flags.endpoint;
+  if (endpoint !== undefined) {
+    if (typeof endpoint !== 'string' || !/^wss?:\/\/[^/\s]+/i.test(endpoint.trim())) {
+      throw new Error(
+        `Invalid --endpoint: ${String(endpoint)}. Use a WebSocket URL, for example ws://my-laptop.example-tailnet.ts.net:9222`
+      );
+    }
+    options.url = endpoint.trim();
+  }
+
+  const token = flags.token;
+  if (token !== undefined) {
+    if (typeof token !== 'string' || !token.trim()) {
+      throw new Error('Missing value for --token');
+    }
+    options.token = token.trim();
+  }
 
   const tabMode = flags['tab-mode'];
   if (tabMode !== undefined) {
