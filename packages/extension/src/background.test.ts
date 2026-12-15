@@ -233,9 +233,9 @@ function createBrowser({
       onClicked: notificationsOnClicked,
     },
     browserAction: {
-      setBadgeText: vi.fn(async () => {}),
-      setBadgeBackgroundColor: vi.fn(async () => {}),
-      openPopup: vi.fn(async () => {}),
+      setBadgeText: vi.fn(async () => null),
+      setBadgeBackgroundColor: vi.fn(async () => null),
+      openPopup: vi.fn(async () => null),
     },
     webNavigation: {
       ...webNavigation,
@@ -394,7 +394,7 @@ function loadBackground(
       (options.realTimers ? (fn: () => void, ms?: number) => setTimeout(fn, ms) : () => 0),
     clearTimeout:
       options.clearTimeout ??
-      (options.realTimers ? (id: ReturnType<typeof setTimeout>) => clearTimeout(id) : () => {}),
+      (options.realTimers ? (id: ReturnType<typeof setTimeout>) => clearTimeout(id) : () => null),
     URL,
     crypto: globalThis.crypto,
 
@@ -2643,7 +2643,7 @@ describe('security controls', () => {
     it('does not let content scripts see or answer confirmations', async () => {
       env = loadBackground({ security: { policy: { evaluate: 'confirm' } } });
 
-      void env.run('evaluate', { code: 'return 1' }).catch(() => {});
+      void env.run('evaluate', { code: 'return 1' }).catch(() => null);
       const [confirmation] = await confirmations();
       const sender = { tab: { id: 1 } };
 

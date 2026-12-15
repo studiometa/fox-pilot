@@ -149,7 +149,9 @@ function parsePolicy(value) {
   }
   const policy = {};
   for (const [action, decision] of Object.entries(value)) {
-    if (decision === undefined) continue;
+    if (decision === undefined) {
+      continue;
+    }
     if (!POLICY_ACTIONS.includes(action)) {
       throw createSecurityError(
         'INVALID_SECURITY_OPTION',
@@ -179,7 +181,7 @@ function normalizeSecuritySettings(raw) {
   }
   try {
     settings.allowedDomains = parseDomainList(raw.allowedDomains);
-  } catch (error) {
+  } catch {
     // Keep the default
   }
   settings.contentBoundaries = raw.contentBoundaries === true;
@@ -201,7 +203,7 @@ async function getStoredSecuritySettings() {
   try {
     const stored = await browser.storage.local.get(SECURITY_STORAGE_KEY);
     return normalizeSecuritySettings(stored[SECURITY_STORAGE_KEY]);
-  } catch (error) {
+  } catch {
     return defaultSecuritySettings();
   }
 }
@@ -215,9 +217,15 @@ async function getStoredSecuritySettings() {
  */
 function getSecurityParams({ allowedDomains, contentBoundaries, policy } = {}) {
   const params = {};
-  if (allowedDomains !== undefined) params.allowedDomains = allowedDomains;
-  if (contentBoundaries !== undefined) params.contentBoundaries = contentBoundaries;
-  if (policy !== undefined) params.policy = policy;
+  if (allowedDomains !== undefined) {
+    params.allowedDomains = allowedDomains;
+  }
+  if (contentBoundaries !== undefined) {
+    params.contentBoundaries = contentBoundaries;
+  }
+  if (policy !== undefined) {
+    params.policy = policy;
+  }
   return params;
 }
 
@@ -324,8 +332,8 @@ function getHttpHost(url) {
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
       return null;
     }
-    return parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
-  } catch (error) {
+    return parsed.hostname.toLowerCase().replaceAll(/^\[|\]$/g, '');
+  } catch {
     return null;
   }
 }
@@ -357,7 +365,9 @@ function isUrlAllowed(url, domainLists) {
  * @returns {string}
  */
 function describeUrl(url) {
-  if (!url) return 'an empty page';
+  if (!url) {
+    return 'an empty page';
+  }
   return getHttpHost(url) || url.split(/[?#]/)[0].slice(0, 100);
 }
 
@@ -420,7 +430,9 @@ function applyContentBoundaries(method, result) {
   let changed = false;
 
   for (const field of fields) {
-    if (!(field in result) || result[field] === undefined) continue;
+    if (!(field in result) || result[field] === undefined) {
+      continue;
+    }
     const value = result[field];
     const content = typeof value === 'string' ? value : JSON.stringify(value);
     wrapped[field] = wrapPageContent(content === undefined ? String(value) : content, nonce);
@@ -504,7 +516,9 @@ function requestConfirmation({ action, detail }, timeoutMs = CONFIRMATION_TIMEOU
       expiresAt: Date.now() + timeoutMs,
       timer: null,
       finish(allowed) {
-        if (!pendingConfirmations.has(id)) return;
+        if (!pendingConfirmations.has(id)) {
+          return;
+        }
         clearTimeout(entry.timer);
         pendingConfirmations.delete(id);
         clearConfirmationNotification(id);
@@ -564,7 +578,7 @@ function showConfirmationNotification(entry, timeoutMs) {
         `The agent wants to ${entry.detail}. ` +
         `Open the Fox Pilot popup to allow or deny. Denied after ${seconds} s.`,
     })
-  ).catch(() => {});
+  ).catch(() => null);
 }
 
 /**
@@ -572,7 +586,7 @@ function showConfirmationNotification(entry, timeoutMs) {
  */
 function clearConfirmationNotification(id) {
   if (browser.notifications && typeof browser.notifications.clear === 'function') {
-    Promise.resolve(browser.notifications.clear(id)).catch(() => {});
+    Promise.resolve(browser.notifications.clear(id)).catch(() => null);
   }
 }
 
@@ -585,9 +599,9 @@ function updateConfirmationBadge() {
     return;
   }
   const count = pendingConfirmations.size;
-  Promise.resolve(action.setBadgeText({ text: count > 0 ? String(count) : '' })).catch(() => {});
+  Promise.resolve(action.setBadgeText({ text: count > 0 ? String(count) : '' })).catch(() => null);
   if (count > 0 && typeof action.setBadgeBackgroundColor === 'function') {
-    Promise.resolve(action.setBadgeBackgroundColor({ color: '#d70022' })).catch(() => {});
+    Promise.resolve(action.setBadgeBackgroundColor({ color: '#d70022' })).catch(() => null);
   }
 }
 
@@ -755,7 +769,7 @@ function initSecurity() {
         browser.browserAction &&
         typeof browser.browserAction.openPopup === 'function'
       ) {
-        Promise.resolve(browser.browserAction.openPopup()).catch(() => {});
+        Promise.resolve(browser.browserAction.openPopup()).catch(() => null);
       }
     });
   }
