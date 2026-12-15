@@ -179,6 +179,23 @@ describe('FoxPilotClient', () => {
       expect(mockWsInstance!.readyState).toBe(MockWebSocket.CLOSED);
     });
 
+    it('isConnected() should follow the connection state', async () => {
+      const client = new FoxPilotClient();
+      expect(client.isConnected()).toBe(false);
+
+      const connectPromise = client.connect();
+      await vi.waitFor(() => expect(mockWsInstance).not.toBeNull());
+      setTimeout(() => {
+        const authMessage = JSON.parse(mockWsInstance!.sentMessages[0]!);
+        mockWsInstance!.receiveMessage({ id: authMessage.id, success: true, result: { authenticated: true } });
+      }, 10);
+      await connectPromise;
+
+      expect(client.isConnected()).toBe(true);
+      mockWsInstance!.close();
+      expect(client.isConnected()).toBe(false);
+    });
+
     it('should handle disconnect when not connected', () => {
       const client = new FoxPilotClient();
       expect(() => client.disconnect()).not.toThrow();
