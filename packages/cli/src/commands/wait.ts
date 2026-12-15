@@ -49,7 +49,7 @@ export async function wait(args: string[], flags: Flags): Promise<void> {
     } else {
       success(`Condition met: ${JSON.stringify(result.value)}`);
     }
-  } else if (arg && !isNaN(Number(arg))) {
+  } else if (arg && !Number.isNaN(Number(arg))) {
     await client.wait(Number.parseInt(arg));
     success(`Waited ${arg}ms`);
   } else if (arg) {
