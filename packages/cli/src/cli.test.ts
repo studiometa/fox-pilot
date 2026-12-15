@@ -11,7 +11,7 @@ import {
 import { formatFrames, parseFrameArg } from './frames.ts';
 import { formatConsoleMessages, formatPageErrors, parseLevels } from './console.ts';
 import { formatError, reportAction, setOutputJson } from './output.ts';
-import { DEFAULT_CLI_SESSION, resolveSessionName } from './session.ts';
+import { DEFAULT_CLI_SESSION, DEFAULT_MCP_SESSION, getDefaultSessionName, resolveSessionName } from './session.ts';
 
 describe('parseArgs', () => {
   describe('positional arguments', () => {
@@ -461,5 +461,13 @@ describe('sessions', () => {
   it('should use the "cli" session by default, so invocations share a tab', () => {
     expect(resolveSessionName()).toBe(DEFAULT_CLI_SESSION);
     expect(resolveSessionName('', '')).toBe('cli');
+  });
+
+  it('should use the "mcp" session by default for the MCP server', () => {
+    expect(getDefaultSessionName('mcp')).toBe(DEFAULT_MCP_SESSION);
+    expect(getDefaultSessionName('open')).toBe(DEFAULT_CLI_SESSION);
+    expect(getDefaultSessionName()).toBe(DEFAULT_CLI_SESSION);
+    expect(resolveSessionName(undefined, undefined, getDefaultSessionName('mcp'))).toBe('mcp');
+    expect(resolveSessionName('agent-1', undefined, getDefaultSessionName('mcp'))).toBe('agent-1');
   });
 });

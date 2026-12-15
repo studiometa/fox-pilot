@@ -16,6 +16,13 @@ export function configureClient(options: ClientOptions): void {
   clientOptions = { ...options };
 }
 
+/**
+ * Get the options of the client (global options and session name)
+ */
+export function getClientOptions(): ClientOptions {
+  return { ...clientOptions };
+}
+
 export async function getClient(): Promise<FoxPilotClient> {
   if (client) {
     return client;

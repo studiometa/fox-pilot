@@ -389,6 +389,14 @@ Most clients (Claude Desktop, Cursor, Windsurf, ...) use a JSON configuration fi
 
 The server reads the authentication token like the CLI: from the `FOX_PILOT_TOKEN` environment variable, else from the configuration file that `fox-pilot install` creates. To give the token explicitly, add `"env": { "FOX_PILOT_TOKEN": "..." }` to the server configuration.
 
+### Session and options
+
+The MCP server works in the session `mcp` by default, so it has its own agent tab and does not share the agent tab of the CLI commands (session `cli`). It accepts the global options of the CLI: `--session` (or `FOX_PILOT_SESSION`), `--tab-mode`, `--tab-id`, `--container` and `--frame`. Give each MCP client its own session name when several clients use the same Firefox:
+
+```bash
+claude mcp add fox-pilot -- fox-pilot mcp --session claude --tab-mode group --container temporary
+```
+
 ### Tools
 
 | Tool | Description |

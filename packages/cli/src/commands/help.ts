@@ -122,7 +122,8 @@ CONSOLE & ERRORS:
   (for example in a tab opened before the extension started) are missed.
 
 AGENTS:
-  mcp                           Start an MCP server on stdio
+  mcp                           Start an MCP server on stdio (session "mcp",
+                                global options apply)
   skills                        Print the agent skill (SKILL.md)
     --path                      Print the path of SKILL.md
 
