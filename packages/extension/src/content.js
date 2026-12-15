@@ -15,24 +15,76 @@
   // Ref System for Element Selection
   // ==========================================================================
 
-  // Map of ref IDs to elements (refreshed on each snapshot)
+  // Refs are stable: an element keeps its ref for the life of the page.
+  // Ref numbers continue from one page load to the next in a tab (the
+  // background script sends the first number of the page as `refBase`), so
+  // a ref of a previous page load is never valid in the current page.
+
+  /** Ref of each element */
+  const elementToRef = new WeakMap();
+  /** Element of each ref (weak, so that removed elements can be freed) */
   const refToElement = new Map();
+  /** First ref number of this page load (null until the first message) */
+  let pageRefStart = null;
+  /** Last ref number given in this page */
   let refCounter = 0;
 
   /**
-   * Clear all refs (called before new snapshot)
+   * Set the first ref number of this page load, once
+   * @param {unknown} refBase
    */
-  function clearRefs() {
-    refToElement.clear();
-    refCounter = 0;
+  function initRefs(refBase) {
+    if (pageRefStart !== null) {
+      return;
+    }
+    pageRefStart = Number.isInteger(refBase) && refBase > 0 ? refBase : 1;
+    refCounter = pageRefStart - 1;
   }
 
   /**
-   * Generate a new ref ID
+   * Get the ref of an element, or give it a new one
+   * @param {Element} element
    * @returns {string}
    */
-  function generateRef() {
-    return `@e${++refCounter}`;
+  function getOrCreateRef(element) {
+    const existing = elementToRef.get(element);
+    if (existing) {
+      return existing;
+    }
+
+    initRefs(null);
+    const ref = `@e${++refCounter}`;
+    elementToRef.set(element, ref);
+    refToElement.set(ref, typeof WeakRef === 'function' ? new WeakRef(element) : element);
+    return ref;
+  }
+
+  /**
+   * Get the element of a ref. Fail with STALE_REF for a ref that this page
+   * did not give (a ref of a previous page load).
+   * @param {string} ref
+   * @returns {Element|null} null when the element was freed
+   */
+  function getElementByRef(ref) {
+    const match = /^@e(\d+)$/.exec(ref);
+    if (!match) {
+      return null;
+    }
+
+    const number = Number(match[1]);
+    if (pageRefStart === null || number < pageRefStart || number > refCounter) {
+      const error = new Error(
+        `Ref ${ref} is not from the current page (the page changed since the snapshot). Take a new snapshot.`
+      );
+      error.code = 'STALE_REF';
+      throw error;
+    }
+
+    const stored = refToElement.get(ref);
+    if (!stored) {
+      return null;
+    }
+    return typeof WeakRef === 'function' && stored instanceof WeakRef ? stored.deref() || null : stored;
   }
 
   /**
@@ -42,19 +94,23 @@
    */
   function getElement(selector) {
     if (selector.startsWith('@')) {
-      return refToElement.get(selector) || null;
+      return getElementByRef(selector);
     }
     return document.querySelector(selector);
   }
 
   /**
-   * Handle messages from background script
+   * Handle messages from background script. Responses are wrapped with the
+   * last ref number, so that the next page load continues the numbers.
    */
   browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
-    const { action, params } = message;
+    const { action, params, refBase } = message;
+    initRefs(refBase);
 
-    handleAction(action, params)
-      .then(sendResponse)
+    handleAction(action, params || {})
+      .then((result) => {
+        sendResponse({ __foxPilotResult: result, __foxPilotRefCounter: refCounter });
+      })
       .catch((error) => {
         // The background script turns this marker into a rejected command
         sendResponse({
@@ -62,6 +118,7 @@
             code: error.code || 'CONTENT_SCRIPT_ERROR',
             message: error.message,
           },
+          __foxPilotRefCounter: refCounter,
         });
       });
 
@@ -390,8 +447,7 @@
 
     // Create node if it has semantic meaning
     if (role || name || isElementInteractive || children.length) {
-      const ref = generateRef();
-      refToElement.set(ref, element);
+      const ref = getOrCreateRef(element);
 
       const node = { ref };
 
@@ -401,6 +457,20 @@
       if (name) {
         node.name = name;
       }
+
+      if (role === 'link') {
+        const href = getLinkHref(element);
+        if (href) {
+          node.href = href;
+        }
+      }
+
+      if (isElementInteractive && !name) {
+        node.hint = getUnnamedHint(element);
+      }
+
+      // Kept out of the result, used to find duplicate names
+      snapshotNodeInfo.set(node, { element, interactive: isElementInteractive });
 
       // Add extra attributes based on role
       if (role === 'heading') {
@@ -443,73 +513,272 @@
   }
 
   /**
-   * Generate accessibility snapshot
-   * @param {object} params
-   * @returns {object}
+   * Same-origin link URLs are shortened to their path
+   * @param {Element} element
+   * @returns {string|null}
    */
-  async function snapshot({
-    interactive = false,
-    compact = false,
-    depth = null,
-    scope = null,
-  } = {}) {
-    // Clear previous refs
-    clearRefs();
+  function getLinkHref(element) {
+    const raw = element.getAttribute('href');
+    if (!raw) {
+      return null;
+    }
+    try {
+      const url = new URL(raw, document.baseURI || window.location?.href);
+      if (window.location && url.origin === window.location.origin) {
+        return `${url.pathname}${url.search}${url.hash}`;
+      }
+      return url.href;
+    } catch {
+      return raw;
+    }
+  }
 
+  /**
+   * Hint for an interactive element without accessible name: the attributes
+   * that can identify it
+   * @param {Element} element
+   * @returns {string}
+   */
+  function getUnnamedHint(element) {
+    const parts = ['no name'];
+    for (const attribute of ['data-testid', 'name', 'id', 'type']) {
+      const value = element.getAttribute(attribute);
+      if (value) {
+        parts.push(`${attribute}="${value.slice(0, 40)}"`);
+      }
+    }
+    if (parts.length === 1) {
+      const className = typeof element.className === 'string' ? element.className.trim() : '';
+      if (className) {
+        parts.push(`class="${className.split(/\s+/).slice(0, 2).join(' ')}"`);
+      }
+    }
+    return parts.join('; ');
+  }
+
+  /** Element and interactivity of each snapshot node (not in the result) */
+  const snapshotNodeInfo = new WeakMap();
+
+  /** Ancestors that give a context to duplicate names */
+  const CONTEXT_TAGS = new Set(['article', 'li', 'tr', 'form', 'section', 'fieldset', 'dialog', 'aside', 'nav']);
+  const CONTEXT_ROLES = new Set(['article', 'listitem', 'row', 'form', 'region', 'group', 'dialog', 'navigation']);
+
+  /**
+   * Text of the first heading or legend in an element (depth-first)
+   * @param {Element} element
+   * @param {number} depth
+   * @returns {string}
+   */
+  function findHeadingText(element, depth = 0) {
+    if (depth > 6) {
+      return '';
+    }
+    for (const child of element.children) {
+      const tagName = child.tagName.toLowerCase();
+      if (/^h[1-6]$/.test(tagName) || tagName === 'legend' || child.getAttribute('role') === 'heading') {
+        const text = (child.textContent || '').trim();
+        if (text) {
+          return text;
+        }
+      }
+      const nested = findHeadingText(child, depth + 1);
+      if (nested) {
+        return nested;
+      }
+    }
+    return '';
+  }
+
+  /**
+   * Context of an element: the label or the heading of its closest
+   * container (list item, row, card, form, dialog...)
+   * @param {Element} element
+   * @param {string} name - Name of the element, not a context
+   * @returns {string}
+   */
+  function getElementContext(element, name) {
+    let current = element.parentElement || element.parentNode;
+    while (current && current.tagName && current !== document.body) {
+      const tagName = current.tagName.toLowerCase();
+      if (CONTEXT_TAGS.has(tagName) || CONTEXT_ROLES.has(current.getAttribute('role'))) {
+        const label =
+          current.getAttribute('aria-label') ||
+          (current.getAttribute('aria-labelledby') &&
+            document.getElementById(current.getAttribute('aria-labelledby'))?.textContent) ||
+          findHeadingText(current);
+        const text = (label || '').trim();
+        if (text && text !== name) {
+          return text.slice(0, 40);
+        }
+      }
+      current = current.parentElement || current.parentNode;
+    }
+    return '';
+  }
+
+  /**
+   * Flatten a snapshot tree in document order
+   * @param {object|object[]|null} tree
+   * @returns {object[]}
+   */
+  function flattenTree(tree) {
+    const nodes = [];
+    const visit = (node) => {
+      if (Array.isArray(node)) {
+        node.forEach(visit);
+        return;
+      }
+      nodes.push(node);
+      if (node.children) {
+        node.children.forEach(visit);
+      }
+    };
+    if (tree) {
+      visit(tree);
+    }
+    return nodes;
+  }
+
+  /**
+   * Mark interactive elements that share a role and a name: position in the
+   * group and context
+   * @param {object[]} nodes
+   */
+  function markDuplicateNames(nodes) {
+    const groups = new Map();
+    for (const node of nodes) {
+      const info = snapshotNodeInfo.get(node);
+      if (!info || !info.interactive || !node.name) {
+        continue;
+      }
+      const key = `${node.role || ''}|${node.name}`;
+      if (!groups.has(key)) {
+        groups.set(key, []);
+      }
+      groups.get(key).push(node);
+    }
+
+    for (const group of groups.values()) {
+      if (group.length < 2) {
+        continue;
+      }
+      group.forEach((node, index) => {
+        node.nth = index + 1;
+        node.of = group.length;
+        const context = getElementContext(snapshotNodeInfo.get(node).element, node.name);
+        if (context) {
+          node.context = context;
+        }
+      });
+    }
+  }
+
+  /**
+   * Format the line of a node (without indentation and children)
+   * @param {object} node
+   * @returns {string}
+   */
+  function formatNodeLine(node) {
+    const parts = [];
+
+    if (node.role) {
+      parts.push(node.role);
+    }
+    if (node.name) {
+      parts.push(`"${node.name}"`);
+    }
+
+    const attrs = [];
+    attrs.push(`ref=${node.ref}`);
+    if (node.level) {
+      attrs.push(`level=${node.level}`);
+    }
+    if (node.checked !== undefined) {
+      attrs.push(node.checked ? 'checked' : 'unchecked');
+    }
+    if (node.disabled) {
+      attrs.push('disabled');
+    }
+    if (node.required) {
+      attrs.push('required');
+    }
+    if (node.value) {
+      attrs.push(`value="${node.value}"`);
+    }
+    if (node.placeholder) {
+      attrs.push(`placeholder="${node.placeholder}"`);
+    }
+    if (node.href) {
+      attrs.push(`href="${node.href}"`);
+    }
+    if (node.nth) {
+      attrs.push(`${node.nth} of ${node.of}`);
+    }
+    if (node.context) {
+      attrs.push(`in "${node.context}"`);
+    }
+    if (node.hint) {
+      attrs.push(`hint: ${node.hint}`);
+    }
+
+    return `${parts.join(' ')} [${attrs.join('] [')}]`;
+  }
+
+  /**
+   * Snapshot options with defaults
+   * @param {object} options
+   * @returns {{ interactive: boolean, compact: boolean, depth: number|null, scope: string|null }}
+   */
+  function normalizeSnapshotOptions({ interactive = false, compact = false, depth = null, scope = null } = {}) {
+    return { interactive: Boolean(interactive), compact: Boolean(compact), depth, scope };
+  }
+
+  /**
+   * Key of the snapshot options: deltas compare snapshots with the same options
+   * @param {object} options
+   * @returns {string}
+   */
+  function snapshotKey(options) {
+    return JSON.stringify(options);
+  }
+
+  /** Lines (ref -> line) of the last snapshot for each snapshot key */
+  const lastSnapshots = new Map();
+
+  /**
+   * Build the snapshot tree, its text and its lines (ref -> line)
+   * @param {{ interactive: boolean, compact: boolean, depth: number|null, scope: string|null }} options
+   * @returns {{ tree: object|object[]|null, text: string, lines: Map<string, string>, refCount: number }}
+   */
+  function buildSnapshot(options) {
     // Determine root element
     let root = document.body;
-    if (scope) {
-      root = document.querySelector(scope);
+    if (options.scope) {
+      root = document.querySelector(options.scope);
       if (!root) {
-        const error = new Error(`Scope selector not found: ${scope}`);
+        const error = new Error(`Scope selector not found: ${options.scope}`);
         error.code = 'ELEMENT_NOT_FOUND';
         throw error;
       }
     }
 
     // Build tree
-    const tree = buildAccessibilityNode(root, { interactive, compact, depth, scope });
+    const tree = buildAccessibilityNode(root, options);
+    const nodes = flattenTree(tree);
+    markDuplicateNames(nodes);
 
     // Format as text for easy reading
-    const lines = [];
+    const textLines = [];
+    const lines = new Map();
     function formatNode(node, indent = 0) {
       if (Array.isArray(node)) {
         node.forEach((n) => formatNode(n, indent));
         return;
       }
 
-      const parts = [];
-
-      if (node.role) {
-        parts.push(node.role);
-      }
-      if (node.name) {
-        parts.push(`"${node.name}"`);
-      }
-
-      const attrs = [];
-      attrs.push(`ref=${node.ref}`);
-      if (node.level) {
-        attrs.push(`level=${node.level}`);
-      }
-      if (node.checked !== undefined) {
-        attrs.push(node.checked ? 'checked' : 'unchecked');
-      }
-      if (node.disabled) {
-        attrs.push('disabled');
-      }
-      if (node.required) {
-        attrs.push('required');
-      }
-      if (node.value) {
-        attrs.push(`value="${node.value}"`);
-      }
-      if (node.placeholder) {
-        attrs.push(`placeholder="${node.placeholder}"`);
-      }
-
-      const line = `${'  '.repeat(indent)}- ${parts.join(' ')} [${attrs.join('] [')}]`;
-      lines.push(line);
+      const line = formatNodeLine(node);
+      lines.set(node.ref, line);
+      textLines.push(`${'  '.repeat(indent)}- ${line}`);
 
       if (node.children) {
         node.children.forEach((child) => formatNode(child, indent + 1));
@@ -517,18 +786,88 @@
     }
 
     if (tree) {
-      if (Array.isArray(tree)) {
-        tree.forEach((n) => formatNode(n));
-      } else {
-        formatNode(tree);
+      formatNode(tree);
+    }
+
+    return { tree, text: textLines.join('\n'), lines, refCount: nodes.length };
+  }
+
+  /**
+   * Compare the lines of two snapshots
+   * @param {Map<string, string>} before
+   * @param {Map<string, string>} after
+   * @returns {{ added: string[], removed: string[], changed: string[] }}
+   */
+  function diffSnapshots(before, after) {
+    const added = [];
+    const removed = [];
+    const changed = [];
+
+    for (const [ref, line] of after) {
+      if (!before.has(ref)) {
+        added.push(line);
+      } else if (before.get(ref) !== line) {
+        changed.push(line);
+      }
+    }
+    for (const [ref, line] of before) {
+      if (!after.has(ref)) {
+        removed.push(line);
       }
     }
 
-    return {
-      tree,
-      text: lines.join('\n'),
-      refCount: refCounter,
+    return { added, removed, changed };
+  }
+
+  /**
+   * Format a snapshot delta: "+" added, "-" removed, "~" changed
+   * @param {{ added: string[], removed: string[], changed: string[] }} delta
+   * @returns {string}
+   */
+  function formatDelta({ added, removed, changed }) {
+    const lines = [
+      ...added.map((line) => `+ ${line}`),
+      ...removed.map((line) => `- ${line}`),
+      ...changed.map((line) => `~ ${line}`),
+    ];
+    return lines.length ? lines.join('\n') : '(no changes)';
+  }
+
+  /**
+   * Generate accessibility snapshot. Refs are stable: the same element keeps
+   * its ref in all snapshots of the page.
+   *
+   * With `delta`, the text has only the changes since the last snapshot
+   * with the same options ("+" added, "-" removed, "~" changed). Without a
+   * previous snapshot, the result is a full snapshot with `delta: null`.
+   *
+   * @param {object} params
+   * @returns {object}
+   */
+  async function snapshot({ delta = false, ...params } = {}) {
+    const options = normalizeSnapshotOptions(params);
+    const key = snapshotKey(options);
+    const current = buildSnapshot(options);
+    const previous = lastSnapshots.get(key);
+    lastSnapshots.set(key, current.lines);
+
+    const result = {
+      tree: current.tree,
+      text: current.text,
+      refCount: current.refCount,
     };
+
+    if (delta) {
+      if (previous) {
+        const changes = diffSnapshots(previous, current.lines);
+        result.delta = changes;
+        result.text = formatDelta(changes);
+      } else {
+        result.delta = null;
+      }
+    }
+
+    return result;
   }
 
   // ==========================================================================
@@ -969,8 +1308,7 @@
     }
 
     // Store in refs
-    const ref = generateRef();
-    refToElement.set(ref, element);
+    const ref = getOrCreateRef(element);
 
     return {
       ref,
@@ -1030,8 +1368,7 @@
       throw error;
     }
 
-    const ref = generateRef();
-    refToElement.set(ref, element);
+    const ref = getOrCreateRef(element);
 
     return {
       ref,
@@ -1092,8 +1429,7 @@
       throw error;
     }
 
-    const ref = generateRef();
-    refToElement.set(ref, element);
+    const ref = getOrCreateRef(element);
 
     return {
       ref,
@@ -1124,8 +1460,7 @@
       throw error;
     }
 
-    const ref = generateRef();
-    refToElement.set(ref, element);
+    const ref = getOrCreateRef(element);
 
     return {
       ref,
@@ -1262,8 +1597,7 @@
           return { success: true, state };
         }
 
-        const ref = generateRef();
-        refToElement.set(ref, element);
+        const ref = getOrCreateRef(element);
 
         return {
           success: true,
@@ -2074,9 +2408,10 @@
   async function findElement(selector) {
     const element = getElement(selector);
     if (!element) {
-      const error = new Error(`Element not found: ${selector}`);
-      error.code = 'ELEMENT_NOT_FOUND';
-      throw error;
+      if (selector.startsWith('@e')) {
+        throw createError('ELEMENT_DETACHED', `Element of ${selector} is no longer in the page`);
+      }
+      throw createError('ELEMENT_NOT_FOUND', `Element not found: ${selector}`);
     }
     return element;
   }

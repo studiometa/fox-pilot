@@ -365,6 +365,7 @@ class FakeDocument {
   activeElement: FakeElement;
   execCommands: Array<[string, string | undefined]> = [];
   readyState = 'complete';
+  baseURI = 'https://shop.example/';
   /** Resource timing entries of the page */
   resources: object[] = [];
 
@@ -455,7 +456,14 @@ function loadContent() {
   const doc = new FakeDocument();
   let listener: ((message: unknown, sender: unknown, sendResponse: (r: any) => void) => void) | null = null;
 
+  const windowListeners: Record<string, Array<() => void>> = {};
   const window: Record<string, any> = {
+    location: { href: 'https://shop.example/', origin: 'https://shop.example' },
+    addEventListener: (type: string, fn: () => void) => (windowListeners[type] ??= []).push(fn),
+    removeEventListener: (type: string, fn: () => void) => {
+      windowListeners[type] = (windowListeners[type] ?? []).filter((listener) => listener !== fn);
+    },
+    dispatch: (type: string) => (windowListeners[type] ?? []).forEach((fn) => fn()),
     innerWidth: 1000,
     innerHeight: 800,
     screenX: 0,
@@ -468,6 +476,7 @@ function loadContent() {
     window,
     document: doc,
     performance: { getEntriesByType: () => doc.resources },
+    URL,
     browser: {
       runtime: {
         onMessage: { addListener: (fn: typeof listener) => (listener = fn) },
@@ -475,6 +484,7 @@ function loadContent() {
     },
     console: { log: () => null, warn: () => null, error: () => null },
     setTimeout,
+    clearTimeout,
     Event: FakeEvent,
     MouseEvent: FakeMouseEvent,
     PointerEvent: FakePointerEvent,
@@ -483,16 +493,16 @@ function loadContent() {
   });
   runInContext(source, context);
 
-  const send = (action: string, params: object = {}) =>
-    new Promise<any>((resolve) => listener!({ action, params }, {}, resolve));
+  const send = (action: string, params: object = {}, refBase?: number) =>
+    new Promise<any>((resolve) => listener!({ action, params, refBase }, {}, resolve));
 
   /** Send a message and turn an error response into a rejection */
-  const run = async (action: string, params: object = {}) => {
-    const response = await send(action, params);
+  const run = async (action: string, params: object = {}, refBase?: number) => {
+    const response = await send(action, params, refBase);
     if (response && response.__foxPilotError) {
       throw Object.assign(new Error(response.__foxPilotError.message), response.__foxPilotError);
     }
-    return response;
+    return response.__foxPilotResult;
   };
 
   return { doc, window, send, run };
@@ -516,13 +526,14 @@ describe('content script actions', () => {
       const response = await env.send('click', { selector: '#missing', timeout: 0 });
       expect(response).toEqual({
         __foxPilotError: { code: 'ELEMENT_NOT_FOUND', message: 'Element not found: #missing' },
+        __foxPilotRefCounter: 0,
       });
     });
 
     it('fails at once for an unknown ref', async () => {
       const start = Date.now();
       await expect(env.run('click', { selector: '@e99', timeout: 5000 })).rejects.toMatchObject({
-        code: 'ELEMENT_NOT_FOUND',
+        code: 'STALE_REF',
       });
       expect(Date.now() - start).toBeLessThan(1000);
     });
@@ -1152,6 +1163,147 @@ describe('content script actions', () => {
 
       await expect(env.run('waitForNetworkIdle', { idleTime: 0, timeout: 100 })).rejects.toMatchObject({
         code: 'TIMEOUT',
+      });
+    });
+  });
+
+  describe('stable refs and snapshots', () => {
+    /** A product list with two "Add to cart" buttons, links and a form */
+    function buildPage() {
+      const at = <T extends FakeElement>(element: T, top: number, height = 20): T => {
+        element.rect = { left: 10, top, width: 100, height };
+        return element;
+      };
+      const docs = doc.add('#docs', at(new FakeElement(doc, 'a', { href: '/docs?page=2' }).append('Docs'), 0));
+      doc.add('#external', at(new FakeElement(doc, 'a', { href: 'https://other.example/blog' }).append('Blog'), 30));
+      doc.add('#menu', at(new FakeElement(doc, 'button', { id: 'menu', class: 'icon menu-toggle' }), 60));
+      const products = doc.add('#products', at(new FakeElement(doc, 'ul'), 100, 200));
+      const buttons = ['Product A', 'Product B'].map((title, index) => {
+        const top = 100 + index * 100;
+        const item = at(new FakeElement(doc, 'li'), top, 100);
+        const button = at(new FakeElement(doc, 'button', { 'data-index': String(index) }).append('Add to cart'), top + 30);
+        item.append(at(new FakeElement(doc, 'h3').append(title), top), button);
+        products.append(item);
+        return button;
+      });
+      const terms = doc.add('#terms', at(new FakeInput(doc, { type: 'checkbox', 'aria-label': 'Accept terms' }), 320));
+      return { docs, buttons, terms };
+    }
+
+    const refOf = (text: string, name: string) => new RegExp(`${name}.*\\[ref=(@e\\d+)\\]`).exec(text)![1]!;
+
+    it('keeps the same ref for an element in all snapshots', async () => {
+      buildPage();
+      const first = await env.run('snapshot', { interactive: true });
+      doc.add('#new', new FakeElement(doc, 'button').append('New'));
+      const second = await env.run('snapshot', { interactive: true });
+
+      expect(refOf(second.text, '"Docs"')).toBe(refOf(first.text, '"Docs"'));
+      expect(refOf(second.text, '"Accept terms"')).toBe(refOf(first.text, '"Accept terms"'));
+      expect(refOf(second.text, '"New"')).not.toBe(refOf(first.text, '"Docs"'));
+      expect(second.refCount).toBe(first.refCount + 1);
+    });
+
+    it('gives the snapshot ref to the semantic locators and waits', async () => {
+      buildPage();
+      const { text } = await env.run('snapshot', { interactive: true });
+
+      const found = await env.run('waitForSelector', { selector: '#terms', timeout: 0 });
+
+      expect(found.ref).toBe(refOf(text, '"Accept terms"'));
+    });
+
+    it('fails with STALE_REF for a ref of a previous page load', async () => {
+      buildPage();
+      const response = await env.send('snapshot', { interactive: true }, 1);
+      const ref = refOf(response.__foxPilotResult.text, '"Docs"');
+      const nextBase = response.__foxPilotRefCounter + 1;
+
+      // The next page load gets the next ref numbers from the background script
+      const next = loadContent();
+      next.doc.add('#docs', new FakeElement(next.doc, 'a', { href: '/docs' }).append('Docs'));
+      const snapshot = await next.run('snapshot', { interactive: true }, nextBase);
+
+      expect(refOf(snapshot.text, '"Docs"')).toBe(`@e${nextBase}`);
+      await expect(next.run('click', { selector: ref })).rejects.toMatchObject({
+        code: 'STALE_REF',
+        message: `Ref ${ref} is not from the current page (the page changed since the snapshot). Take a new snapshot.`,
+      });
+    });
+
+    it('includes link hrefs, with same-origin links as paths', async () => {
+      buildPage();
+      const { text, tree } = await env.run('snapshot', { interactive: true });
+
+      expect(text).toMatch(/link "Docs" \[ref=@e\d+\] \[href="\/docs\?page=2"\]/);
+      expect(text).toContain('[href="https://other.example/blog"]');
+      expect(JSON.stringify(tree)).toContain('"href":"/docs?page=2"');
+    });
+
+    it('gives a hint for controls without a name', async () => {
+      buildPage();
+      const { text } = await env.run('snapshot', { interactive: true });
+
+      expect(text).toMatch(/- button \[ref=@e\d+\] \[hint: no name; id="menu"\]/);
+    });
+
+    it('marks duplicate names with their position and context', async () => {
+      buildPage();
+      const { text } = await env.run('snapshot', { interactive: true });
+
+      expect(text).toMatch(/button "Add to cart" \[ref=@e\d+\] \[1 of 2\] \[in "Product A"\]/);
+      expect(text).toMatch(/button "Add to cart" \[ref=@e\d+\] \[2 of 2\] \[in "Product B"\]/);
+    });
+
+    it('does not put elements in the result tree', async () => {
+      buildPage();
+      const { tree } = await env.run('snapshot', { interactive: true });
+
+      expect(() => JSON.stringify(tree)).not.toThrow();
+      expect(JSON.stringify(tree)).not.toContain('"element"');
+    });
+
+    describe('delta', () => {
+      it('returns the full snapshot and delta: null without a previous snapshot', async () => {
+        buildPage();
+        const result = await env.run('snapshot', { interactive: true, delta: true });
+
+        expect(result.delta).toBeNull();
+        expect(result.text).toContain('link "Docs"');
+      });
+
+      it('returns the added, removed and changed elements', async () => {
+        const { docs, terms } = buildPage();
+        await env.run('snapshot', { interactive: true });
+
+        docs.remove();
+        terms.checked = true;
+        doc.add('#dialog', new FakeElement(doc, 'button').append('Close'));
+        const result = await env.run('snapshot', { interactive: true, delta: true });
+
+        expect(result.delta.added).toEqual([expect.stringMatching(/^button "Close" \[ref=@e\d+\]$/)]);
+        expect(result.delta.removed).toEqual([expect.stringMatching(/^link "Docs"/)]);
+        expect(result.delta.changed).toEqual([expect.stringMatching(/^checkbox "Accept terms" .*\[checked\]/)]);
+        expect(result.text.split('\n').map((line: string) => line.slice(0, 2))).toEqual(['+ ', '- ', '~ ']);
+      });
+
+      it('says when nothing changed', async () => {
+        buildPage();
+        await env.run('snapshot', { interactive: true });
+
+        const result = await env.run('snapshot', { interactive: true, delta: true });
+
+        expect(result.delta).toEqual({ added: [], removed: [], changed: [] });
+        expect(result.text).toBe('(no changes)');
+      });
+
+      it('compares snapshots with the same options only', async () => {
+        buildPage();
+        await env.run('snapshot', { interactive: true });
+
+        const result = await env.run('snapshot', { delta: true });
+
+        expect(result.delta).toBeNull();
       });
     });
   });
