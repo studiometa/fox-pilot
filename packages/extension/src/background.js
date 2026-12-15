@@ -34,6 +34,9 @@ let agentWindowId = null;
 let agentGroupId = null;
 /** Pending agent tab creation, so that parallel commands share one tab */
 let agentTabPromise = null;
+/** Focus order of the windows (higher is more recent), to find the user's window */
+const windowFocusOrder = new Map();
+let windowFocusCount = 0;
 
 /**
  * Connect to native messaging host
@@ -608,22 +611,60 @@ async function createUnfocusedWindow(url) {
 }
 
 /**
+ * Check if a window holds agent tabs in "window" mode
+ * @param {number} windowId
+ * @returns {boolean}
+ */
+function isAgentWindow(windowId) {
+  return windowId === agentWindowId;
+}
+
+/**
+ * Find the window of the user for a "group" mode tab: the last focused normal
+ * window that is not an agent window.
+ * @returns {Promise<browser.windows.Window | null>}
+ */
+async function findUserWindow() {
+  const isUserWindow = (win) =>
+    win && win.id !== undefined && (!win.type || win.type === 'normal') && !isAgentWindow(win.id);
+
+  const lastFocused = await browser.windows
+    .getLastFocused({ windowTypes: ['normal'] })
+    .catch(() => null);
+  if (isUserWindow(lastFocused)) {
+    return lastFocused;
+  }
+
+  // The last focused window is an agent window: use the user window that had
+  // the focus most recently
+  const windows = await browser.windows.getAll({ windowTypes: ['normal'] }).catch(() => []);
+  const candidates = windows.filter(isUserWindow);
+  candidates.sort(
+    (a, b) => (windowFocusOrder.get(b.id) || 0) - (windowFocusOrder.get(a.id) || 0),
+  );
+  return candidates[0] || null;
+}
+
+/**
  * Mode "group": open a background tab in the user's current window and put it
  * in the "Fox Pilot" tab group.
  * @param {string} url
  * @returns {Promise<browser.tabs.Tab>}
  */
 async function createTabInAgentGroup(url) {
-  const userWindow = await browser.windows
-    .getLastFocused({ windowTypes: ['normal'] })
-    .catch(() => null);
+  const userWindow = await findUserWindow();
 
-  const createProperties = { url, active: false };
-  if (userWindow && userWindow.id !== undefined) {
-    createProperties.windowId = userWindow.id;
+  let tab;
+  if (userWindow) {
+    tab = await browser.tabs.create({ url, active: false, windowId: userWindow.id });
+  } else {
+    // No window of the user: open the tab in a new window, without focus
+    const newWindow = await createUnfocusedWindow(url);
+    tab =
+      (newWindow.tabs && newWindow.tabs[0]) ||
+      (await browser.tabs.query({ windowId: newWindow.id }))[0];
   }
 
-  const tab = await browser.tabs.create(createProperties);
   await addTabToAgentGroup(tab);
   return tab;
 }
@@ -733,10 +774,21 @@ browser.tabs.onRemoved.addListener((tabId) => {
 });
 
 browser.windows.onRemoved.addListener((windowId) => {
+  windowFocusOrder.delete(windowId);
   if (windowId === agentWindowId) {
     agentWindowId = null;
   }
 });
+
+// Remember the focus order of the windows, to find the user's window
+if (browser.windows.onFocusChanged) {
+  browser.windows.onFocusChanged.addListener((windowId) => {
+    if (windowId !== browser.windows.WINDOW_ID_NONE && windowId >= 0) {
+      windowFocusCount += 1;
+      windowFocusOrder.set(windowId, windowFocusCount);
+    }
+  });
+}
 
 if (browser.tabGroups && browser.tabGroups.onRemoved) {
   browser.tabGroups.onRemoved.addListener((group) => {
