@@ -1,0 +1,424 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { createContext, runInContext } from 'node:vm';
+
+const source = readFileSync(new URL('./background.js', import.meta.url), 'utf-8');
+
+type Listener = (...args: any[]) => void;
+
+function createEvent() {
+  const listeners: Listener[] = [];
+  return {
+    listeners,
+    addListener: (fn: Listener) => listeners.push(fn),
+    emit: (...args: any[]) => listeners.forEach((fn) => fn(...args)),
+  };
+}
+
+interface MockTab {
+  id: number;
+  windowId: number;
+  url: string;
+  title: string;
+  active: boolean;
+  groupId?: number;
+}
+
+/**
+ * Create a fake `browser` object with in-memory tabs, windows and groups.
+ */
+function createBrowser({ withGroups = true, storedMode }: { withGroups?: boolean; storedMode?: string } = {}) {
+  let nextTabId = 100;
+  let nextWindowId = 10;
+  let nextGroupId = 1000;
+  const tabs = new Map<number, MockTab>();
+  const windows = new Map<number, { id: number; focused: boolean }>();
+  const groups = new Map<number, { id: number; windowId: number; title?: string; color?: string }>();
+  const storage: Record<string, unknown> = storedMode ? { agentTabMode: storedMode } : {};
+
+  // The user's window with one active tab
+  windows.set(1, { id: 1, focused: true });
+  tabs.set(1, { id: 1, windowId: 1, url: 'https://user.example', title: 'User', active: true });
+
+  const tabsOnRemoved = createEvent();
+  const windowsOnRemoved = createEvent();
+  const groupsOnRemoved = createEvent();
+
+  const createTab = ({ url = 'about:blank', windowId = 1, active = true }: Partial<MockTab>) => {
+    const tab: MockTab = { id: nextTabId++, windowId, url, title: '', active };
+    tabs.set(tab.id, tab);
+    return tab;
+  };
+
+  const browser: any = {
+    runtime: {
+      connectNative: vi.fn(() => ({
+        onMessage: createEvent(),
+        onDisconnect: createEvent(),
+        postMessage: vi.fn(),
+      })),
+      onMessage: createEvent(),
+      lastError: null,
+    },
+    storage: {
+      local: {
+        get: vi.fn(async (key: string) => (key in storage ? { [key]: storage[key] } : {})),
+        set: vi.fn(async (values: Record<string, unknown>) => Object.assign(storage, values)),
+      },
+    },
+    tabs: {
+      get: vi.fn(async (id: number) => {
+        const tab = tabs.get(id);
+        if (!tab) {
+          throw new Error(`Invalid tab ID: ${id}`);
+        }
+        return { ...tab };
+      }),
+      query: vi.fn(async (filter: { windowId?: number } = {}) =>
+        [...tabs.values()].filter((t) => filter.windowId === undefined || t.windowId === filter.windowId)
+      ),
+      create: vi.fn(async (props: Partial<MockTab>) => ({ ...createTab(props) })),
+      update: vi.fn(async (id: number, props: Partial<MockTab>) => {
+        const tab = tabs.get(id)!;
+        Object.assign(tab, props);
+        return { ...tab };
+      }),
+      remove: vi.fn(async (id: number) => {
+        tabs.delete(id);
+        tabsOnRemoved.emit(id, {});
+      }),
+      reload: vi.fn(async () => {}),
+      goBack: vi.fn(async () => {}),
+      goForward: vi.fn(async () => {}),
+      sendMessage: vi.fn(async (_id: number, message: unknown) => ({ received: message })),
+      executeScript: vi.fn(async () => []),
+      captureTab: vi.fn(async (id: number) => `data:image/png;base64,tab-${id}`),
+      captureVisibleTab: vi.fn(),
+      group: withGroups
+        ? vi.fn(async ({ tabIds, groupId, createProperties }: any) => {
+            let id = groupId;
+            if (id === undefined) {
+              id = nextGroupId++;
+              groups.set(id, { id, windowId: createProperties?.windowId ?? 1 });
+            }
+            for (const tabId of tabIds) {
+              tabs.get(tabId)!.groupId = id;
+            }
+            return id;
+          })
+        : undefined,
+      onRemoved: tabsOnRemoved,
+    },
+    windows: {
+      create: vi.fn(async ({ url, focused }: { url: string; focused?: boolean }) => {
+        const win = { id: nextWindowId++, focused: focused !== false };
+        windows.set(win.id, win);
+        const tab = createTab({ url, windowId: win.id, active: true });
+        return { ...win, tabs: [{ ...tab }] };
+      }),
+      get: vi.fn(async (id: number) => {
+        const win = windows.get(id);
+        if (!win) {
+          throw new Error(`Invalid window ID: ${id}`);
+        }
+        return win;
+      }),
+      getLastFocused: vi.fn(async () => windows.get(1)),
+      update: vi.fn(async () => {}),
+      onRemoved: windowsOnRemoved,
+    },
+  };
+
+  if (withGroups) {
+    browser.tabGroups = {
+      get: vi.fn(async (id: number) => {
+        const group = groups.get(id);
+        if (!group) {
+          throw new Error(`No group with id: ${id}`);
+        }
+        return group;
+      }),
+      query: vi.fn(async ({ windowId, title }: { windowId: number; title: string }) =>
+        [...groups.values()].filter((g) => g.windowId === windowId && g.title === title)
+      ),
+      update: vi.fn(async (id: number, props: { title?: string; color?: string }) => {
+        Object.assign(groups.get(id)!, props);
+        return groups.get(id);
+      }),
+      onRemoved: groupsOnRemoved,
+    };
+  }
+
+  /** Simulate the user closing a window */
+  const closeWindow = (windowId: number) => {
+    for (const tab of [...tabs.values()]) {
+      if (tab.windowId === windowId) {
+        tabs.delete(tab.id);
+        tabsOnRemoved.emit(tab.id, { windowId, isWindowClosing: true });
+      }
+    }
+    windows.delete(windowId);
+    windowsOnRemoved.emit(windowId);
+  };
+
+  return { browser, tabs, windows, groups, closeWindow };
+}
+
+/**
+ * Load background.js in an isolated context with the fake browser.
+ */
+function loadBackground(options: Parameters<typeof createBrowser>[0] = {}) {
+  const mock = createBrowser(options);
+  const context = createContext({
+    browser: mock.browser,
+    console: { log: () => {}, warn: () => {}, error: () => {} },
+    setTimeout: () => 0,
+  });
+  runInContext(source, context);
+  const run = (method: string, params: object = {}) => context.executeCommand(method, params);
+  return { ...mock, run };
+}
+
+describe('background agent tab', () => {
+  let env: ReturnType<typeof loadBackground>;
+
+  describe('window mode (default)', () => {
+    beforeEach(() => {
+      env = loadBackground();
+    });
+
+    it('creates an unfocused window for the agent tab', async () => {
+      await env.run('navigate', { url: 'https://example.com' });
+
+      expect(env.browser.windows.create).toHaveBeenCalledTimes(1);
+      expect(env.browser.windows.create).toHaveBeenCalledWith({ url: 'about:blank', focused: false });
+
+      const config = await env.run('getConfig');
+      expect(config.tabMode).toBe('window');
+      expect(config.agentTabId).not.toBe(1);
+      expect(env.browser.tabs.update).toHaveBeenCalledWith(config.agentTabId, { url: 'https://example.com' });
+    });
+
+    it('does not touch the user tab', async () => {
+      await env.run('navigate', { url: 'https://example.com' });
+      await env.run('click', { selector: '#button' });
+
+      expect(env.tabs.get(1)!.url).toBe('https://user.example');
+      expect(env.tabs.get(1)!.active).toBe(true);
+      for (const call of env.browser.tabs.update.mock.calls) {
+        expect(call[0]).not.toBe(1);
+        expect(call[1]).not.toHaveProperty('active');
+      }
+    });
+
+    it('reuses the agent tab for later commands', async () => {
+      await env.run('navigate', { url: 'https://example.com' });
+      await env.run('reload');
+      await env.run('getText');
+
+      expect(env.browser.windows.create).toHaveBeenCalledTimes(1);
+      const { agentTabId } = await env.run('getConfig');
+      expect(env.browser.tabs.reload).toHaveBeenCalledWith(agentTabId);
+    });
+
+    it('creates only one agent tab for parallel commands', async () => {
+      await Promise.all([env.run('getUrl'), env.run('getTitle'), env.run('getText')]);
+      expect(env.browser.windows.create).toHaveBeenCalledTimes(1);
+    });
+
+    it('opens new tabs in the existing agent window', async () => {
+      await env.run('navigate', { url: 'https://example.com' });
+      const { agentWindowId } = await env.run('getConfig');
+
+      const { tabId } = await env.run('newTab', { url: 'https://other.example' });
+
+      expect(env.browser.windows.create).toHaveBeenCalledTimes(1);
+      expect(env.browser.tabs.create).toHaveBeenCalledWith({
+        windowId: agentWindowId,
+        url: 'https://other.example',
+        active: true,
+      });
+      expect((await env.run('getConfig')).agentTabId).toBe(tabId);
+    });
+
+    it('recreates the agent tab after the user closes it', async () => {
+      await env.run('navigate', { url: 'https://example.com' });
+      const first = (await env.run('getConfig')).agentTabId;
+
+      await env.browser.tabs.remove(first);
+      await env.run('navigate', { url: 'https://example.com' });
+
+      const second = (await env.run('getConfig')).agentTabId;
+      expect(second).not.toBe(first);
+      expect(env.tabs.has(second)).toBe(true);
+    });
+
+    it('recreates the agent window after the user closes it', async () => {
+      await env.run('navigate', { url: 'https://example.com' });
+      const { agentWindowId } = await env.run('getConfig');
+
+      env.closeWindow(agentWindowId);
+      await env.run('navigate', { url: 'https://example.com' });
+
+      expect(env.browser.windows.create).toHaveBeenCalledTimes(2);
+      const config = await env.run('getConfig');
+      expect(config.agentWindowId).not.toBe(agentWindowId);
+      expect(env.tabs.get(config.agentTabId)!.windowId).toBe(config.agentWindowId);
+    });
+
+    it('gives the focus back when the browser refuses an unfocused window', async () => {
+      env.browser.windows.create.mockRejectedValueOnce(new Error('focused: false is not supported'));
+
+      await env.run('getUrl');
+
+      expect(env.browser.windows.create).toHaveBeenCalledTimes(2);
+      expect(env.browser.windows.update).toHaveBeenCalledWith(1, { focused: true });
+    });
+  });
+
+  describe('group mode', () => {
+    it('opens a background tab in the user window, in a "Fox Pilot" group', async () => {
+      env = loadBackground({ storedMode: 'group' });
+
+      await env.run('navigate', { url: 'https://example.com' });
+
+      expect(env.browser.windows.create).not.toHaveBeenCalled();
+      expect(env.browser.tabs.create).toHaveBeenCalledWith({ url: 'about:blank', active: false, windowId: 1 });
+
+      const config = await env.run('getConfig');
+      expect(config.tabMode).toBe('group');
+      expect(env.browser.tabs.group).toHaveBeenCalledWith({
+        tabIds: [config.agentTabId],
+        createProperties: { windowId: 1 },
+      });
+      expect(env.groups.get(config.agentGroupId)).toMatchObject({ title: 'Fox Pilot' });
+      expect(env.tabs.get(1)!.active).toBe(true);
+    });
+
+    it('reuses the "Fox Pilot" group for new tabs', async () => {
+      env = loadBackground({ storedMode: 'group' });
+
+      await env.run('newTab');
+      const { agentGroupId } = await env.run('getConfig');
+      await env.run('newTab');
+
+      expect(env.groups.size).toBe(1);
+      expect(env.browser.tabs.group).toHaveBeenLastCalledWith({
+        tabIds: [(await env.run('getConfig')).agentTabId],
+        groupId: agentGroupId,
+      });
+    });
+
+    it('uses the tab mode sent with the command over the stored default', async () => {
+      env = loadBackground();
+
+      await env.run('navigate', { url: 'https://example.com', tabMode: 'group' });
+
+      expect(env.browser.windows.create).not.toHaveBeenCalled();
+      expect(env.browser.tabs.group).toHaveBeenCalledTimes(1);
+    });
+
+    it('works without the tab group API', async () => {
+      env = loadBackground({ storedMode: 'group', withGroups: false });
+
+      const { tabId } = await env.run('newTab', { url: 'https://example.com' });
+
+      expect(env.tabs.get(tabId)).toMatchObject({ active: false, windowId: 1 });
+      expect((await env.run('getConfig')).agentTabId).toBe(tabId);
+    });
+  });
+
+  describe('tab targeting', () => {
+    beforeEach(() => {
+      env = loadBackground();
+    });
+
+    it('targets the tab given with tabId without creating an agent tab', async () => {
+      await env.run('navigate', { url: 'https://example.com', tabId: 1 });
+
+      expect(env.browser.windows.create).not.toHaveBeenCalled();
+      expect(env.browser.tabs.update).toHaveBeenCalledWith(1, { url: 'https://example.com' });
+    });
+
+    it('fails with TAB_NOT_FOUND for an unknown tabId', async () => {
+      await expect(env.run('getUrl', { tabId: 999 })).rejects.toMatchObject({ code: 'TAB_NOT_FOUND' });
+    });
+
+    it('rejects an invalid tab mode', async () => {
+      await expect(env.run('getUrl', { tabMode: 'popup' })).rejects.toMatchObject({ code: 'INVALID_TAB_MODE' });
+    });
+
+    it('goes back and forward in the agent tab', async () => {
+      await env.run('back');
+      await env.run('forward');
+
+      const { agentTabId } = await env.run('getConfig');
+      expect(env.browser.tabs.goBack).toHaveBeenCalledWith(agentTabId);
+      expect(env.browser.tabs.goForward).toHaveBeenCalledWith(agentTabId);
+    });
+
+    it('sends content script commands to the agent tab without target params', async () => {
+      await env.run('click', { selector: '#button', tabMode: 'window' });
+
+      const { agentTabId } = await env.run('getConfig');
+      expect(env.browser.tabs.sendMessage).toHaveBeenCalledWith(agentTabId, {
+        action: 'click',
+        params: { selector: '#button' },
+      });
+    });
+
+    it('strips target params from pass-through commands', async () => {
+      await env.run('snapshot', { interactive: true, tabId: 1 });
+
+      expect(env.browser.tabs.sendMessage).toHaveBeenCalledWith(1, {
+        action: 'snapshot',
+        params: { interactive: true },
+      });
+    });
+
+    it('captures the agent tab with captureTab', async () => {
+      const result = await env.run('screenshot');
+
+      const { agentTabId } = await env.run('getConfig');
+      expect(env.browser.tabs.captureTab).toHaveBeenCalledWith(agentTabId, { format: 'png' });
+      expect(env.browser.tabs.captureVisibleTab).not.toHaveBeenCalled();
+      expect(result.dataUrl).toBe(`data:image/png;base64,tab-${agentTabId}`);
+    });
+
+    it('switchTab sets the agent tab without activating it', async () => {
+      const userTab = await env.browser.tabs.create({ url: 'https://second.example', active: false });
+
+      await env.run('switchTab', { tabId: userTab.id });
+      await env.run('getUrl');
+
+      expect((await env.run('getConfig')).agentTabId).toBe(userTab.id);
+      expect(env.tabs.get(userTab.id)!.active).toBe(false);
+      expect(env.browser.windows.create).not.toHaveBeenCalled();
+    });
+
+    it('getTabs marks the agent tab', async () => {
+      await env.run('newTab');
+      const { agentTabId } = await env.run('getConfig');
+
+      const tabs = await env.run('getTabs');
+
+      expect(tabs.find((t: { id: number }) => t.id === agentTabId).agent).toBe(true);
+      expect(tabs.find((t: { id: number }) => t.id === 1).agent).toBe(false);
+    });
+
+    it('closeTab closes the agent tab by default', async () => {
+      await env.run('newTab');
+      const { agentTabId } = await env.run('getConfig');
+
+      await env.run('closeTab');
+
+      expect(env.browser.tabs.remove).toHaveBeenCalledWith(agentTabId);
+      expect((await env.run('getConfig')).agentTabId).toBeNull();
+    });
+
+    it('closeTab fails when there is no agent tab', async () => {
+      await expect(env.run('closeTab')).rejects.toMatchObject({ code: 'NO_AGENT_TAB' });
+      expect(env.browser.tabs.remove).not.toHaveBeenCalled();
+    });
+  });
+});
