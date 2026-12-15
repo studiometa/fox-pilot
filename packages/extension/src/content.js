@@ -1291,12 +1291,61 @@
    * @returns {() => Promise<unknown>}
    */
   function compileCondition(code) {
+    // The content script does not see the globals of the page scripts (Xray
+    // vision): resolve the names of the code in the page window, so that
+    // "window.appReady" and "appReady" read the value of the page. This does
+    // not use eval in the page, so the Content Security Policy of the page
+    // does not block it.
+    let fn;
     try {
       // eslint-disable-next-line no-new-func
-      return new Function(`return (async () => (${code}))()`);
+      fn = new Function('pageWindow', `with (pageWindow) { return (async () => (${code}))(); }`);
     } catch {
       // eslint-disable-next-line no-new-func
-      return new Function(`return (async () => { ${code} })()`);
+      fn = new Function('pageWindow', `with (pageWindow) { return (async () => { ${code} })(); }`);
+    }
+    return () => fn(getPageWindow());
+  }
+
+  /**
+   * Get the window of the page scripts (without the Xray vision of the
+   * content script), or the window of the content script
+   * @returns {Window}
+   */
+  function getPageWindow() {
+    try {
+      return window.wrappedJSObject || window;
+    } catch {
+      return window;
+    }
+  }
+
+  /**
+   * Convert a value of the page to a value that the extension can send: a DOM
+   * node becomes a short description ("<button#submit>"), a value that JSON
+   * cannot represent becomes a string.
+   * @param {unknown} value
+   * @returns {unknown}
+   */
+  function toSendableValue(value) {
+    try {
+      if (
+        value &&
+        typeof value === 'object' &&
+        typeof value.nodeType === 'number' &&
+        typeof value.nodeName === 'string'
+      ) {
+        const id = value.id ? `#${value.id}` : '';
+        return `<${value.nodeName.toLowerCase()}${id}>`;
+      }
+      const json = JSON.stringify(value);
+      return json === undefined ? String(value) : JSON.parse(json);
+    } catch {
+      try {
+        return String(value);
+      } catch {
+        return true;
+      }
     }
   }
 
@@ -1327,12 +1376,7 @@
       }
 
       if (value) {
-        try {
-          JSON.stringify(value);
-          return { success: true, value };
-        } catch {
-          return { success: true, value: String(value) };
-        }
+        return { success: true, value: toSendableValue(value) };
       }
 
       if (Date.now() - startTime >= timeout) {

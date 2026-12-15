@@ -1095,6 +1095,33 @@ describe('content script actions', () => {
       });
     });
 
+    it('reads the globals of the page scripts', async () => {
+      // In Firefox, the content script does not see the globals of the page:
+      // they are on window.wrappedJSObject
+      const pageWindow: Record<string, any> = { appReady: true };
+      pageWindow.window = pageWindow;
+      page.wrappedJSObject = pageWindow;
+
+      await expect(env.run('waitForFunction', { code: 'window.appReady' })).resolves.toEqual({
+        success: true,
+        value: true,
+      });
+      await expect(env.run('waitForFunction', { code: 'appReady === true' })).resolves.toEqual({
+        success: true,
+        value: true,
+      });
+    });
+
+    it('describes a DOM node result', async () => {
+      // A node cannot go through extension messages
+      page.found = { nodeType: 1, nodeName: 'BUTTON', id: 'submit', ownerDocument: doc };
+
+      await expect(env.run('waitForFunction', { code: 'window.found' })).resolves.toEqual({
+        success: true,
+        value: '<button#submit>',
+      });
+    });
+
     it('fails with EVAL_ERROR when the code throws', async () => {
       await expect(env.run('waitForFunction', { code: 'window.missing.value' })).rejects.toMatchObject({
         code: 'EVAL_ERROR',
