@@ -128,17 +128,12 @@ export function parseGlobalOptions(flags: Flags): GlobalOptions {
   if (container !== undefined) {
     const name = typeof container === 'string' ? container.trim() : '';
     if (!name) {
-      throw new Error('Missing value for --container. Use: default, a container name or a cookie store ID');
-    }
-    if (name === 'temporary') {
-      // Each CLI command is a separate session, so a temporary container
-      // would be removed at the end of each command.
       throw new Error(
-        'The CLI cannot use a temporary container: each command is a separate session, ' +
-        'and the container is removed when the session ends. Use a container name, ' +
-        'or the client library for a temporary container'
+        'Missing value for --container. Use: default, temporary, a container name or a cookie store ID'
       );
     }
+    // "temporary" works too: the CLI uses a named session, which keeps its
+    // temporary container between commands until "session release".
     options.container = name;
   }
 

@@ -123,9 +123,11 @@ OPTIONS:
   --session <name>              Session name (default: $FOX_PILOT_SESSION or "cli")
                                 Each session has its own agent tab
   --container <name>            Firefox container of the agent tab:
-                                  default: no container (share your logins)
-                                  <name>:  container with this name (created
-                                           when missing) or cookie store ID
+                                  default:   no container (share your logins)
+                                  temporary: new container of the session,
+                                             removed by "session release"
+                                  <name>:    container with this name (created
+                                             when missing) or cookie store ID
 
 AGENT TAB:
   Commands run in a tab of their own, not in the tab you look at.

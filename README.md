@@ -260,7 +260,13 @@ fox-pilot open https://example.com --container default      # No container: shar
 
 The value is `default` (no container), a container name, or a cookie store ID (`firefox-container-1`). Without `--container`, the command uses the agent tab as it is. When the agent tab is in another container, a new agent tab opens in the correct container.
 
-The [client library](#client-library) also accepts `temporary`: a new container for the session, removed (with its tabs) when the client disconnects. The CLI cannot use it, because each CLI command is a separate session.
+`temporary` gives the session a new container. CLI commands of the same session share it, and `fox-pilot session release` closes its tabs and removes it. Fox Pilot also removes temporary containers when the native host stops and when Firefox starts.
+
+```bash
+fox-pilot open https://example.com --container temporary   # New container for the session
+fox-pilot snapshot -i --container temporary                 # Same container
+fox-pilot session release                                   # Remove the container and its tabs
+```
 
 #### JavaScript Execution
 
