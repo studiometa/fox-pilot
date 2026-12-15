@@ -11,6 +11,12 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir, platform } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
+import {
+  SessionRegistry,
+  createAnonymousSessionId,
+  isAnonymousSession,
+  parseSessionName,
+} from './sessions.ts';
 
 const PORT = 9222;
 
@@ -107,6 +113,10 @@ interface ClientMessage {
   params?: Record<string, unknown>;
 }
 
+interface ExtensionRequest extends ClientMessage {
+  session: string | null;
+}
+
 interface ExtensionResponse {
   id: string;
   success: boolean;
@@ -117,6 +127,10 @@ interface ExtensionResponse {
 
 interface WebSocketData {
   isAuthenticated: boolean;
+  /** Unique ID of the connection, used to keep request IDs unique */
+  connectionId: number;
+  /** Session of the client, set at authentication */
+  sessionId: string | null;
 }
 
 // =============================================================================
@@ -127,6 +141,9 @@ import type { ServerWebSocket } from 'bun';
 
 const pendingRequests = new Map<string, PendingRequest>();
 const authenticatedClients = new Set<ServerWebSocket<WebSocketData>>();
+const sessions = new SessionRegistry();
+let nextConnectionId = 1;
+let nextReleaseId = 1;
 
 // =============================================================================
 // Native Messaging (stdin/stdout communication with Firefox extension)
@@ -216,7 +233,12 @@ const server = Bun.serve<WebSocketData>({
 
   fetch(req, server) {
     // Upgrade HTTP to WebSocket
-    if (server.upgrade(req, { data: { isAuthenticated: false } })) {
+    const data: WebSocketData = {
+      isAuthenticated: false,
+      connectionId: nextConnectionId++,
+      sessionId: null,
+    };
+    if (server.upgrade(req, { data })) {
       return;
     }
     return new Response('WebSocket upgrade required', { status: 426 });
@@ -247,6 +269,7 @@ const server = Bun.serve<WebSocketData>({
     close(ws) {
       console.error('[WebSocket] Client disconnected');
       authenticatedClients.delete(ws);
+      leaveSession(ws);
     },
   },
 });
@@ -259,11 +282,38 @@ async function handleClientMessage(ws: ServerWebSocket<WebSocketData>, message: 
 
   // Authentication
   if (method === 'auth') {
-    if ((params as { token?: string }).token === AUTH_TOKEN) {
+    const { token, session } = params as { token?: string; session?: unknown };
+    if (token === AUTH_TOKEN) {
+      let sessionName: string | null;
+      try {
+        sessionName = parseSessionName(session);
+      } catch (error) {
+        ws.send(
+          JSON.stringify({
+            id,
+            success: false,
+            error: {
+              code: 'INVALID_SESSION',
+              message: error instanceof Error ? error.message : 'Invalid session name',
+            },
+          })
+        );
+        return;
+      }
+
+      leaveSession(ws);
+      ws.data.sessionId = sessionName ?? createAnonymousSessionId();
+      sessions.open(ws.data.sessionId);
       ws.data.isAuthenticated = true;
       authenticatedClients.add(ws);
-      ws.send(JSON.stringify({ id, success: true, result: { authenticated: true } }));
-      console.error('[WebSocket] Client authenticated');
+      ws.send(
+        JSON.stringify({
+          id,
+          success: true,
+          result: { authenticated: true, session: ws.data.sessionId },
+        })
+      );
+      console.error(`[WebSocket] Client authenticated (session: ${ws.data.sessionId})`);
     } else {
       ws.send(
         JSON.stringify({
@@ -287,10 +337,16 @@ async function handleClientMessage(ws: ServerWebSocket<WebSocketData>, message: 
     return;
   }
 
-  // Forward command to extension
+  // Forward command to extension, with the session of the client. The request
+  // ID gets the connection ID, so that IDs of different clients do not collide.
   try {
-    const response = await forwardToExtension({ id, method, params });
-    ws.send(JSON.stringify(response));
+    const response = await forwardToExtension({
+      id: `${ws.data.connectionId}:${id}`,
+      method,
+      params,
+      session: ws.data.sessionId,
+    });
+    ws.send(JSON.stringify({ ...response, id }));
   } catch (error) {
     ws.send(
       JSON.stringify({
@@ -306,9 +362,32 @@ async function handleClientMessage(ws: ServerWebSocket<WebSocketData>, message: 
 }
 
 /**
+ * Remove a client from its session. When it was the last connection of the
+ * session, tell the extension to release the session: the session tab stays
+ * open but is no longer locked. The extension forgets anonymous sessions, and
+ * keeps the tab of named sessions for their next connection.
+ */
+function leaveSession(ws: ServerWebSocket<WebSocketData>): void {
+  const sessionId = ws.data.sessionId;
+  if (sessionId === null) {
+    return;
+  }
+  ws.data.sessionId = null;
+
+  if (sessions.close(sessionId)) {
+    sendToExtension({
+      id: `release:${nextReleaseId++}`,
+      method: 'releaseSession',
+      params: { forget: isAnonymousSession(sessionId) },
+      session: sessionId,
+    });
+  }
+}
+
+/**
  * Forward a command to the Firefox extension
  */
-function forwardToExtension(message: ClientMessage): Promise<ExtensionResponse> {
+function forwardToExtension(message: ExtensionRequest): Promise<ExtensionResponse> {
   return new Promise((resolve, reject) => {
     const timeout = setTimeout(() => {
       pendingRequests.delete(message.id);
