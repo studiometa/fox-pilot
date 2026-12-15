@@ -357,40 +357,43 @@ async function query({ selector, ...target }) {
 // DOM Interaction Commands
 // ============================================================================
 
-async function click({ selector, ...target }) {
-  return executeInContentScript('click', { selector }, target);
+// Actions forward all their params (for example `force` and `timeout`);
+// executeInContentScript removes the target params.
+
+async function click(params) {
+  return executeInContentScript('click', params);
 }
 
-async function type({ selector, text, ...target }) {
-  return executeInContentScript('type', { selector, text }, target);
+async function type(params) {
+  return executeInContentScript('type', params);
 }
 
-async function fill({ selector, text, ...target }) {
-  return executeInContentScript('fill', { selector, text }, target);
+async function fill(params) {
+  return executeInContentScript('fill', params);
 }
 
 async function press({ selector, key, ...target }) {
   return executeInContentScript('press', { selector, key }, target);
 }
 
-async function select({ selector, value, label, ...target }) {
-  return executeInContentScript('select', { selector, value, label }, target);
+async function select(params) {
+  return executeInContentScript('select', params);
 }
 
-async function check({ selector, ...target }) {
-  return executeInContentScript('check', { selector }, target);
+async function check(params) {
+  return executeInContentScript('check', params);
 }
 
-async function uncheck({ selector, ...target }) {
-  return executeInContentScript('uncheck', { selector }, target);
+async function uncheck(params) {
+  return executeInContentScript('uncheck', params);
 }
 
 async function scroll(params) {
   return executeInContentScript('scroll', params);
 }
 
-async function hover({ selector, ...target }) {
-  return executeInContentScript('hover', { selector }, target);
+async function hover(params) {
+  return executeInContentScript('hover', params);
 }
 
 async function upload({ selector, files, ...target }) {

@@ -558,76 +558,87 @@
   // ==========================================================================
 
   /**
-   * Click an element
+   * Click an element: scroll it into view, check that it can receive the
+   * click, then dispatch the full pointer and mouse event sequence.
    */
-  async function click({ selector }) {
-    const element = await findElement(selector);
-
-    // Scroll into view if needed
-    element.scrollIntoView({ behavior: 'instant', block: 'center' });
-
-    // Dispatch click event
-    element.click();
-
+  async function click({ selector, force, timeout }) {
+    const { target, point } = await waitForActionable(selector, { force, timeout });
+    dispatchClick(target, point);
     return { success: true };
   }
 
   /**
    * Type text into an input element (appends to existing value)
    */
-  async function type({ selector, text }) {
-    const element = await findElement(selector);
+  async function type({ selector, text, force, timeout }) {
+    const { element } = await waitForActionable(selector, {
+      force,
+      timeout,
+      prepare: getEditableElement,
+    });
 
-    // Focus the element
-    element.focus();
+    focusElement(element);
 
-    // Simulate typing
+    if (element.isContentEditable) {
+      placeCaretAtEnd(element);
+    }
+
     for (const char of text) {
-      element.dispatchEvent(
-        new KeyboardEvent('keydown', { key: char, bubbles: true })
-      );
-      element.dispatchEvent(
-        new KeyboardEvent('keypress', { key: char, bubbles: true })
-      );
-
-      if ('value' in element) {
-        element.value += char;
-      }
-
-      element.dispatchEvent(new InputEvent('input', { bubbles: true }));
-      element.dispatchEvent(
-        new KeyboardEvent('keyup', { key: char, bubbles: true })
-      );
-
+      typeCharacter(element, char);
       // Small delay between keystrokes
       await sleep(10);
     }
 
-    // Trigger change event
-    element.dispatchEvent(new Event('change', { bubbles: true }));
+    if (!element.isContentEditable) {
+      element.dispatchEvent(new Event('change', { bubbles: true }));
+    }
 
     return { success: true };
   }
 
   /**
-   * Fill an input element (clears existing value first)
+   * Fill an input element (replaces the existing value)
    */
-  async function fill({ selector, text }) {
-    const element = await findElement(selector);
+  async function fill({ selector, text, force, timeout }) {
+    const { element } = await waitForActionable(selector, {
+      force,
+      timeout,
+      prepare: getEditableElement,
+    });
 
-    // Focus the element
-    element.focus();
+    focusElement(element);
 
-    // Clear existing value
-    if ('value' in element) {
-      element.value = '';
-      element.dispatchEvent(new InputEvent('input', { bubbles: true }));
-    } else if (element.isContentEditable) {
-      element.textContent = '';
+    if (element.isContentEditable) {
+      selectContents(element);
+      const inserted = text
+        ? document.execCommand('insertText', false, text)
+        : document.execCommand('delete', false);
+      if (!inserted) {
+        element.textContent = text;
+        element.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }));
+      }
+      return { success: true };
     }
 
-    // Type the new text
-    return type({ selector, text });
+    setNativeValue(element, text);
+
+    if (VALIDATED_INPUT_TYPES.has(getInputType(element)) && element.value !== text) {
+      throw createError(
+        'INVALID_VALUE',
+        `Cannot fill input[type=${getInputType(element)}] with "${text}"`
+      );
+    }
+
+    element.dispatchEvent(
+      new InputEvent('input', {
+        bubbles: true,
+        inputType: text ? 'insertText' : 'deleteContentBackward',
+        data: text || null,
+      })
+    );
+    element.dispatchEvent(new Event('change', { bubbles: true }));
+
+    return { success: true };
   }
 
   /**
@@ -668,35 +679,46 @@
   }
 
   /**
-   * Select an option in a dropdown
+   * Select an option in a dropdown, by value or by visible text
    */
-  async function select({ selector, value, label }) {
-    const element = await findElement(selector);
+  async function select({ selector, value, label, force, timeout }) {
+    const { element } = await waitForActionable(selector, {
+      force,
+      timeout,
+      prepare: (el) => {
+        const control = getLabelControl(el);
+        if (control.tagName.toLowerCase() !== 'select') {
+          throw createError('INVALID_ELEMENT', `Element is not a select: ${describeElement(control)}`);
+        }
+        return control;
+      },
+    });
 
-    if (element.tagName.toLowerCase() !== 'select') {
-      const error = new Error('Element is not a select');
-      error.code = 'INVALID_ELEMENT';
-      throw error;
-    }
-
-    // Find option by value or label
+    const options = Array.from(element.options);
+    const byText = (text) => options.find((opt) => opt.textContent.trim() === text);
     let option;
-    if (value !== undefined) {
-      option = element.querySelector(`option[value="${value}"]`);
+    if (value !== undefined && value !== null) {
+      option = options.find((opt) => opt.value === value);
     }
-    if (!option && label !== undefined) {
-      option = Array.from(element.options).find(
-        (opt) => opt.textContent.trim() === label
-      );
+    if (!option && label !== undefined && label !== null) {
+      option = byText(label);
+    }
+    if (!option && value !== undefined && value !== null) {
+      // The value can also be the visible text of the option
+      option = byText(value);
     }
 
     if (!option) {
-      const error = new Error(`Option not found: ${value || label}`);
-      error.code = 'ELEMENT_NOT_FOUND';
-      throw error;
+      throw createError('ELEMENT_NOT_FOUND', `Option not found: ${value ?? label}`);
     }
 
-    element.value = option.value;
+    if (option.disabled) {
+      throw createError('ELEMENT_DISABLED', `Option is disabled: ${value ?? label}`);
+    }
+
+    focusElement(element);
+    setNativeValue(element, option.value);
+    element.dispatchEvent(new Event('input', { bubbles: true }));
     element.dispatchEvent(new Event('change', { bubbles: true }));
 
     return { success: true, selectedValue: option.value, selectedText: option.textContent };
@@ -705,39 +727,64 @@
   /**
    * Check a checkbox or radio button
    */
-  async function check({ selector }) {
-    const element = await findElement(selector);
-
-    if (!['checkbox', 'radio'].includes(element.type)) {
-      const error = new Error('Element is not a checkbox or radio');
-      error.code = 'INVALID_ELEMENT';
-      throw error;
-    }
-
-    if (!element.checked) {
-      element.click();
-    }
-
-    return { success: true, checked: element.checked };
+  async function check({ selector, force, timeout }) {
+    return setCheckedState(selector, true, { force, timeout });
   }
 
   /**
    * Uncheck a checkbox
    */
-  async function uncheck({ selector }) {
-    const element = await findElement(selector);
+  async function uncheck({ selector, force, timeout }) {
+    return setCheckedState(selector, false, { force, timeout });
+  }
 
-    if (element.type !== 'checkbox') {
-      const error = new Error('Element is not a checkbox');
-      error.code = 'INVALID_ELEMENT';
-      throw error;
+  /**
+   * Click a checkbox, radio or switch when its state is not the wanted one,
+   * then verify the new state.
+   * @param {string} selector
+   * @param {boolean} checked
+   * @param {{ force?: boolean, timeout?: number }} options
+   */
+  async function setCheckedState(selector, checked, { force, timeout }) {
+    const prepare = (el) => {
+      const control = getLabelControl(el);
+      const kind = getCheckableKind(control);
+      if (!kind) {
+        throw createError('INVALID_ELEMENT', `Element is not a checkbox or radio: ${describeElement(control)}`);
+      }
+      if (!checked && (kind === 'radio' || kind === 'menuitemradio')) {
+        throw createError('INVALID_ELEMENT', 'Cannot uncheck a radio button');
+      }
+      return control;
+    };
+
+    const current = prepare(await findElement(selector));
+    if (getCheckedState(current) === checked) {
+      return { success: true, checked };
     }
 
-    if (element.checked) {
-      element.click();
+    const { element, target, point } = await waitForActionable(selector, {
+      force,
+      timeout,
+      prepare,
+      // Custom checkboxes often hide the input and show a styled label
+      alternatives: (el) => (el.labels ? Array.from(el.labels) : []),
+    });
+
+    dispatchClick(target, point);
+
+    const deadline = Date.now() + STATE_CHANGE_TIMEOUT;
+    while (getCheckedState(element) !== checked) {
+      if (Date.now() >= deadline) {
+        throw createError(
+          'STATE_NOT_CHANGED',
+          `Clicking ${describeElement(element)} did not ${checked ? 'check' : 'uncheck'} it`
+        );
+      }
+      await sleep(ACTION_RETRY_INTERVAL);
     }
 
-    return { success: true, checked: element.checked };
+    return { success: true, checked };
   }
 
   /**
@@ -777,15 +824,14 @@
   /**
    * Hover over an element
    */
-  async function hover({ selector }) {
-    const element = await findElement(selector);
+  async function hover({ selector, force, timeout }) {
+    const { target, point } = await waitForActionable(selector, {
+      force,
+      timeout,
+      enabled: false,
+    });
 
-    element.dispatchEvent(
-      new MouseEvent('mouseenter', { bubbles: true, cancelable: true })
-    );
-    element.dispatchEvent(
-      new MouseEvent('mouseover', { bubbles: true, cancelable: true })
-    );
+    dispatchHover(target, point);
 
     return { success: true };
   }
@@ -863,7 +909,7 @@
    */
   async function isEnabled({ selector }) {
     const element = await findElement(selector);
-    return { enabled: !element.disabled };
+    return { enabled: !isElementDisabled(element) };
   }
 
   /**
@@ -1225,6 +1271,630 @@
     const error = new Error(`Timeout waiting for text: ${text}`);
     error.code = 'TIMEOUT';
     throw error;
+  }
+
+  // ==========================================================================
+  // Actionability
+  // ==========================================================================
+
+  /** Default time (ms) to wait for an element to become actionable */
+  const DEFAULT_ACTION_TIMEOUT = 2000;
+  /** Time (ms) between two actionability checks */
+  const ACTION_RETRY_INTERVAL = 50;
+  /** Time (ms) to wait for a checkbox to change its state after a click */
+  const STATE_CHANGE_TIMEOUT = 500;
+
+  /** Errors that do not go away when we wait */
+  const FINAL_ERROR_CODES = new Set([
+    'ELEMENT_DETACHED',
+    'INVALID_ELEMENT',
+    'INVALID_VALUE',
+    'NOT_EDITABLE',
+    'STALE_REF',
+  ]);
+
+  /** Errors for which a fallback click target (a label) can be used */
+  const FALLBACK_ERROR_CODES = new Set(['ELEMENT_NOT_VISIBLE', 'ELEMENT_COVERED']);
+
+  /** Input types that do not accept typed text */
+  const NON_EDITABLE_INPUT_TYPES = new Set([
+    'button',
+    'checkbox',
+    'file',
+    'hidden',
+    'image',
+    'radio',
+    'reset',
+    'submit',
+  ]);
+
+  /** Input types where the browser rejects a malformed value */
+  const VALIDATED_INPUT_TYPES = new Set([
+    'date',
+    'datetime-local',
+    'month',
+    'number',
+    'time',
+    'week',
+  ]);
+
+  const FOCUSABLE_SELECTOR = [
+    'a[href]',
+    'area[href]',
+    'button',
+    'input',
+    'select',
+    'textarea',
+    'iframe',
+    'summary',
+    '[tabindex]',
+    '[contenteditable]:not([contenteditable="false"])',
+  ].join(', ');
+
+  /**
+   * Create an error with a stable code
+   * @param {string} code
+   * @param {string} message
+   * @returns {Error}
+   */
+  function createError(code, message) {
+    const error = new Error(message);
+    error.code = code;
+    return error;
+  }
+
+  /**
+   * Short description of an element for error messages (tag#id.class)
+   * @param {Element} element
+   * @returns {string}
+   */
+  function describeElement(element) {
+    let description = element.tagName.toLowerCase();
+    if (element.id) {
+      description += `#${element.id}`;
+    }
+    const classes = typeof element.className === 'string'
+      ? element.className.trim().split(/\s+/).filter(Boolean).slice(0, 2)
+      : [];
+    if (classes.length) {
+      description += `.${classes.join('.')}`;
+    }
+    return description;
+  }
+
+  /**
+   * Wait until the element of a selector can receive a user action, then
+   * return it with the target and the viewport point for pointer events.
+   *
+   * Checks: attached, visible, enabled (unless `enabled: false`), and not
+   * covered by another element at its center (elementFromPoint). The element
+   * is scrolled into view when necessary. With `force`, only the element
+   * lookup and `prepare` run.
+   *
+   * @param {string} selector
+   * @param {object} [options]
+   * @param {number} [options.timeout] - Time to wait for the checks to pass
+   * @param {boolean} [options.force] - Skip the actionability checks
+   * @param {boolean} [options.enabled] - Check that the element is enabled
+   * @param {(element: Element) => Element} [options.prepare] - Validate or
+   *   retarget the element (errors with a final code fail at once)
+   * @param {(element: Element) => Element[]} [options.alternatives] - Other
+   *   click targets when the element is hidden or covered
+   * @returns {Promise<{ element: Element, target: Element, point: { x: number, y: number } }>}
+   */
+  async function waitForActionable(selector, {
+    timeout = DEFAULT_ACTION_TIMEOUT,
+    force = false,
+    enabled = true,
+    prepare = (element) => element,
+    alternatives = () => [],
+  } = {}) {
+    const deadline = Date.now() + (Number(timeout) || 0);
+
+    for (;;) {
+      try {
+        const element = prepare(await findElement(selector));
+
+        if (force) {
+          scrollIntoViewIfNeeded(element);
+          return { element, target: element, point: getCenter(element) };
+        }
+
+        try {
+          return { element, ...assertActionable(element, { enabled }) };
+        } catch (error) {
+          if (!FALLBACK_ERROR_CODES.has(error.code)) {
+            throw error;
+          }
+          for (const alternative of alternatives(element)) {
+            try {
+              return { element, ...assertActionable(alternative, { enabled: false }) };
+            } catch {
+              // Try the next alternative
+            }
+          }
+          throw error;
+        }
+      } catch (error) {
+        const isMissingRef = error.code === 'ELEMENT_NOT_FOUND' && selector.startsWith('@');
+        if (FINAL_ERROR_CODES.has(error.code) || isMissingRef || Date.now() >= deadline) {
+          throw error;
+        }
+      }
+
+      await sleep(ACTION_RETRY_INTERVAL);
+    }
+  }
+
+  /**
+   * Check that an element can receive a pointer action, after scrolling it
+   * into view when necessary.
+   * @param {Element} element
+   * @param {{ enabled: boolean }} checks
+   * @returns {{ target: Element, point: { x: number, y: number } }}
+   */
+  function assertActionable(element, { enabled }) {
+    assertVisible(element);
+
+    if (enabled && isElementDisabled(element)) {
+      throw createError('ELEMENT_DISABLED', `Element is disabled: ${describeElement(element)}`);
+    }
+
+    scrollIntoViewIfNeeded(element);
+    const point = getVisibleCenter(element);
+    const target = getHitTarget(element, point);
+
+    return { target, point };
+  }
+
+  /**
+   * Fail when the element is detached or not rendered. Like Playwright, an
+   * element with `opacity: 0` counts as visible.
+   * @param {Element} element
+   */
+  function assertVisible(element) {
+    if (!element.isConnected) {
+      throw createError('ELEMENT_DETACHED', `Element is no longer in the page: ${describeElement(element)}`);
+    }
+
+    const rect = element.getBoundingClientRect();
+    const style = window.getComputedStyle(element);
+    const hidden =
+      rect.width <= 0 ||
+      rect.height <= 0 ||
+      style.display === 'none' ||
+      style.visibility === 'hidden' ||
+      style.visibility === 'collapse' ||
+      (typeof element.checkVisibility === 'function' &&
+        !element.checkVisibility({ visibilityProperty: true }));
+
+    if (hidden) {
+      throw createError('ELEMENT_NOT_VISIBLE', `Element is not visible: ${describeElement(element)}`);
+    }
+  }
+
+  /**
+   * Check if an element is disabled (disabled attribute, disabled fieldset or
+   * aria-disabled)
+   * @param {Element} element
+   * @returns {boolean}
+   */
+  function isElementDisabled(element) {
+    if (element.disabled === true) {
+      return true;
+    }
+    try {
+      if (element.matches(':disabled')) {
+        return true;
+      }
+    } catch {
+      // Ignore selectors that the element does not support
+    }
+    return element.getAttribute('aria-disabled') === 'true';
+  }
+
+  /**
+   * Scroll an element to the center of the viewport when it is not fully in
+   * the viewport
+   * @param {Element} element
+   */
+  function scrollIntoViewIfNeeded(element) {
+    const rect = element.getBoundingClientRect();
+    const inViewport =
+      rect.top >= 0 &&
+      rect.left >= 0 &&
+      rect.bottom <= window.innerHeight &&
+      rect.right <= window.innerWidth;
+
+    if (!inViewport) {
+      element.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+    }
+  }
+
+  /**
+   * Center of the element rectangle
+   * @param {Element} element
+   * @returns {{ x: number, y: number }}
+   */
+  function getCenter(element) {
+    const rect = element.getBoundingClientRect();
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  }
+
+  /**
+   * Center of the part of the element that is in the viewport
+   * @param {Element} element
+   * @returns {{ x: number, y: number }}
+   */
+  function getVisibleCenter(element) {
+    const rect = element.getBoundingClientRect();
+    const left = Math.max(rect.left, 0);
+    const right = Math.min(rect.right, window.innerWidth);
+    const top = Math.max(rect.top, 0);
+    const bottom = Math.min(rect.bottom, window.innerHeight);
+
+    if (right <= left || bottom <= top) {
+      throw createError('ELEMENT_NOT_VISIBLE', `Element is outside of the viewport: ${describeElement(element)}`);
+    }
+
+    return { x: (left + right) / 2, y: (top + bottom) / 2 };
+  }
+
+  /**
+   * Get the element that receives a pointer event at a point, through open
+   * shadow roots
+   * @param {number} x
+   * @param {number} y
+   * @returns {Element|null}
+   */
+  function deepElementFromPoint(x, y) {
+    let hit = document.elementFromPoint(x, y);
+    while (hit && hit.shadowRoot) {
+      const inner = hit.shadowRoot.elementFromPoint(x, y);
+      if (!inner || inner === hit) {
+        break;
+      }
+      hit = inner;
+    }
+    return hit;
+  }
+
+  /**
+   * Check if a node is the ancestor or a descendant of another one, through
+   * shadow roots
+   * @param {Node} ancestor
+   * @param {Node|null} node
+   * @returns {boolean}
+   */
+  function composedContains(ancestor, node) {
+    let current = node;
+    while (current) {
+      if (current === ancestor) {
+        return true;
+      }
+      current = current.parentNode || current.host || null;
+    }
+    return false;
+  }
+
+  /**
+   * Get the element that receives the pointer events at the point. Fail when
+   * another element covers the element.
+   * @param {Element} element
+   * @param {{ x: number, y: number }} point
+   * @returns {Element}
+   */
+  function getHitTarget(element, point) {
+    const hit = deepElementFromPoint(point.x, point.y);
+
+    if (!hit) {
+      throw createError('ELEMENT_NOT_VISIBLE', `Element is not rendered at its position: ${describeElement(element)}`);
+    }
+
+    if (composedContains(element, hit)) {
+      return hit;
+    }
+
+    // A click on a label (or its content) activates its control
+    const label = typeof hit.closest === 'function' ? hit.closest('label') : null;
+    if (label && label.control === element) {
+      return hit;
+    }
+
+    throw createError(
+      'ELEMENT_COVERED',
+      `Element ${describeElement(element)} is covered by ${describeElement(hit)}`
+    );
+  }
+
+  /**
+   * Get the form control of a label, else the element itself
+   * @param {Element} element
+   * @returns {Element}
+   */
+  function getLabelControl(element) {
+    if (element.tagName.toLowerCase() === 'label' && element.control) {
+      return element.control;
+    }
+    return element;
+  }
+
+  /**
+   * Lowercase type of an input element, else an empty string
+   * @param {Element} element
+   * @returns {string}
+   */
+  function getInputType(element) {
+    if (element.tagName.toLowerCase() !== 'input') {
+      return '';
+    }
+    return (element.getAttribute('type') || 'text').toLowerCase();
+  }
+
+  /**
+   * Get the element that accepts text: an input, a textarea or a
+   * contenteditable element (a label gives its control).
+   * @param {Element} element
+   * @returns {Element}
+   */
+  function getEditableElement(element) {
+    const control = getLabelControl(element);
+    const tagName = control.tagName.toLowerCase();
+
+    const isTextControl =
+      tagName === 'textarea' ||
+      (tagName === 'input' && !NON_EDITABLE_INPUT_TYPES.has(getInputType(control)));
+
+    if (!isTextControl && !control.isContentEditable) {
+      throw createError('NOT_EDITABLE', `Element does not accept text: ${describeElement(control)}`);
+    }
+
+    if (isTextControl && control.readOnly) {
+      throw createError('NOT_EDITABLE', `Element is read-only: ${describeElement(control)}`);
+    }
+
+    return control;
+  }
+
+  /**
+   * Kind of a checkable element, else null
+   * @param {Element} element
+   * @returns {string|null}
+   */
+  function getCheckableKind(element) {
+    const inputType = getInputType(element);
+    if (inputType === 'checkbox' || inputType === 'radio') {
+      return inputType;
+    }
+
+    const role = element.getAttribute('role');
+    if (['checkbox', 'radio', 'switch', 'menuitemcheckbox', 'menuitemradio'].includes(role)) {
+      return role;
+    }
+    return null;
+  }
+
+  /**
+   * Checked state of a native or ARIA checkbox, radio or switch
+   * @param {Element} element
+   * @returns {boolean}
+   */
+  function getCheckedState(element) {
+    if (getInputType(element)) {
+      return Boolean(element.checked);
+    }
+    return element.getAttribute('aria-checked') === 'true';
+  }
+
+  /**
+   * Set the value with the setter of the element prototype (for example
+   * HTMLInputElement.prototype). Frameworks such as React define their own
+   * `value` property on the element to track changes: the native setter
+   * makes sure that they see the new value as a change.
+   * @param {HTMLInputElement|HTMLTextAreaElement|HTMLSelectElement} element
+   * @param {string} value
+   */
+  function setNativeValue(element, value) {
+    let proto = Object.getPrototypeOf(element);
+    while (proto) {
+      const descriptor = Object.getOwnPropertyDescriptor(proto, 'value');
+      if (descriptor && descriptor.set) {
+        descriptor.set.call(element, value);
+        return;
+      }
+      proto = Object.getPrototypeOf(proto);
+    }
+    element.value = value;
+  }
+
+  /**
+   * Type one character like a keyboard: keydown, keypress, beforeinput,
+   * value change, input, keyup. A cancelled keydown or beforeinput event
+   * stops the insertion.
+   * @param {Element} element
+   * @param {string} char
+   */
+  function typeCharacter(element, char) {
+    const keyInit = { key: char, code: getKeyCode(char), bubbles: true, cancelable: true };
+
+    const keydownAllowed = element.dispatchEvent(new KeyboardEvent('keydown', keyInit));
+    if (keydownAllowed) {
+      element.dispatchEvent(new KeyboardEvent('keypress', keyInit));
+      insertText(element, char);
+    }
+    element.dispatchEvent(new KeyboardEvent('keyup', keyInit));
+  }
+
+  /**
+   * Insert text at the end of an editable element and dispatch the input
+   * events
+   * @param {Element} element
+   * @param {string} text
+   */
+  function insertText(element, text) {
+    if (element.isContentEditable) {
+      // execCommand dispatches the input events and keeps the editor history
+      if (!document.execCommand('insertText', false, text)) {
+        element.append(text);
+        element.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }));
+      }
+      return;
+    }
+
+    const inputInit = { bubbles: true, inputType: 'insertText', data: text };
+    const beforeInputAllowed = element.dispatchEvent(
+      new InputEvent('beforeinput', { ...inputInit, cancelable: true })
+    );
+    if (!beforeInputAllowed) {
+      return;
+    }
+
+    if (element.maxLength > 0 && element.value.length >= element.maxLength) {
+      return;
+    }
+
+    setNativeValue(element, element.value + text);
+    element.dispatchEvent(new InputEvent('input', inputInit));
+  }
+
+  /**
+   * Select all the contents of an element
+   * @param {Element} element
+   */
+  function selectContents(element) {
+    const selection = window.getSelection();
+    if (!selection) {
+      return;
+    }
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    selection.removeAllRanges();
+    selection.addRange(range);
+  }
+
+  /**
+   * Put the caret at the end of a contenteditable element
+   * @param {Element} element
+   */
+  function placeCaretAtEnd(element) {
+    selectContents(element);
+    const selection = window.getSelection();
+    if (selection) {
+      selection.collapseToEnd();
+    }
+  }
+
+  /**
+   * Focus the focusable element at the target (or its closest focusable
+   * ancestor). Without one, remove the focus like a click on the page does.
+   * @param {Element} target
+   */
+  function focusElement(target) {
+    const focusable = typeof target.closest === 'function' ? target.closest(FOCUSABLE_SELECTOR) : null;
+    if (focusable) {
+      if (document.activeElement !== focusable) {
+        focusable.focus({ preventScroll: true });
+      }
+    } else if (target.isContentEditable) {
+      target.focus({ preventScroll: true });
+    } else if (document.activeElement && document.activeElement !== document.body) {
+      document.activeElement.blur();
+    }
+  }
+
+  /**
+   * Event init for mouse events at a viewport point
+   * @param {{ x: number, y: number }} point
+   * @param {object} [init]
+   * @returns {MouseEventInit}
+   */
+  function mouseEventInit(point, init = {}) {
+    return {
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+      clientX: point.x,
+      clientY: point.y,
+      screenX: point.x + (window.screenX || 0),
+      screenY: point.y + (window.screenY || 0),
+      button: 0,
+      buttons: 0,
+      detail: 0,
+      ...init,
+    };
+  }
+
+  /**
+   * Dispatch a pointer event (a mouse event when PointerEvent is missing)
+   * @param {Element} target
+   * @param {string} type
+   * @param {{ x: number, y: number }} point
+   * @param {object} [init]
+   * @returns {boolean} false when the event was cancelled
+   */
+  function dispatchPointerEvent(target, type, point, init = {}) {
+    const PointerEventClass = typeof PointerEvent === 'function' ? PointerEvent : MouseEvent;
+    return target.dispatchEvent(
+      new PointerEventClass(type, {
+        ...mouseEventInit(point, init),
+        pointerId: 1,
+        pointerType: 'mouse',
+        isPrimary: true,
+      })
+    );
+  }
+
+  /**
+   * Dispatch a mouse event
+   * @param {Element} target
+   * @param {string} type
+   * @param {{ x: number, y: number }} point
+   * @param {object} [init]
+   * @returns {boolean} false when the event was cancelled
+   */
+  function dispatchMouseEvent(target, type, point, init = {}) {
+    return target.dispatchEvent(new MouseEvent(type, mouseEventInit(point, init)));
+  }
+
+  /**
+   * Move the mouse over the target
+   * @param {Element} target
+   * @param {{ x: number, y: number }} point
+   */
+  function dispatchHover(target, point) {
+    const noBubble = { bubbles: false, cancelable: false };
+    dispatchPointerEvent(target, 'pointerover', point);
+    dispatchPointerEvent(target, 'pointerenter', point, noBubble);
+    dispatchMouseEvent(target, 'mouseover', point);
+    dispatchMouseEvent(target, 'mouseenter', point, noBubble);
+    dispatchPointerEvent(target, 'pointermove', point);
+    dispatchMouseEvent(target, 'mousemove', point);
+  }
+
+  /**
+   * Click the target like a mouse: hover, pointerdown, mousedown, focus,
+   * pointerup, mouseup, click. A cancelled pointerdown stops the mouse
+   * compatibility events (mousedown, mouseup), not the click.
+   * @param {Element} target
+   * @param {{ x: number, y: number }} point
+   */
+  function dispatchClick(target, point) {
+    dispatchHover(target, point);
+
+    const pointerDownAllowed = dispatchPointerEvent(target, 'pointerdown', point, { buttons: 1 });
+    if (pointerDownAllowed) {
+      const mouseDownAllowed = dispatchMouseEvent(target, 'mousedown', point, { buttons: 1, detail: 1 });
+      if (mouseDownAllowed) {
+        focusElement(target);
+      }
+    }
+
+    dispatchPointerEvent(target, 'pointerup', point);
+    if (pointerDownAllowed) {
+      dispatchMouseEvent(target, 'mouseup', point, { detail: 1 });
+    }
+
+    dispatchMouseEvent(target, 'click', point, { detail: 1 });
   }
 
   // ==========================================================================

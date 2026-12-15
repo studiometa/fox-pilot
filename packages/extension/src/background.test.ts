@@ -524,6 +524,15 @@ describe('background agent tab', () => {
       env = loadBackground();
     });
 
+    it('forwards action options such as force and timeout', async () => {
+      await env.run('click', { selector: '#button', force: true, timeout: 500, tabId: 1 });
+
+      expect(env.browser.tabs.sendMessage).toHaveBeenCalledWith(1, {
+        action: 'click',
+        params: { selector: '#button', force: true, timeout: 500 },
+      });
+    });
+
     it('rejects the command with the code of a content script error', async () => {
       env.browser.tabs.sendMessage.mockResolvedValueOnce({
         __foxPilotError: { code: 'ELEMENT_COVERED', message: 'Element button is covered by div' },
