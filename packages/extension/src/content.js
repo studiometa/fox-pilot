@@ -402,7 +402,7 @@
         const level = element.getAttribute('aria-level') ||
           element.tagName.match(/h(\d)/i)?.[1];
         if (level) {
-          node.level = parseInt(level);
+          node.level = Number.parseInt(level);
         }
       }
 

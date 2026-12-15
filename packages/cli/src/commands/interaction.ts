@@ -111,7 +111,7 @@ export async function hover(args: string[]): Promise<void> {
 
 export async function scroll(args: string[]): Promise<void> {
   const direction = args[0];
-  const amount = parseInt(args[1] ?? '') || 100;
+  const amount = Number.parseInt(args[1] ?? '') || 100;
 
   const client = await getClient();
 
