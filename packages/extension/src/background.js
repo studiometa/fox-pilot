@@ -639,7 +639,7 @@ function claimTab(session, tabId) {
  * anonymous sessions.
  */
 function releaseAllSessions() {
-  for (const session of [...sessions.values()]) {
+  for (const session of sessions.values()) {
     if (session.id.startsWith(ANONYMOUS_SESSION_PREFIX)) {
       sessions.delete(session.id);
     } else {
