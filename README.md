@@ -122,6 +122,24 @@ fox-pilot scroll down 500            # Scroll direction + pixels
 fox-pilot scroll @e5                 # Scroll to element
 ```
 
+Before `click`, `dblclick`, `fill`, `type`, `select`, `check`, `uncheck` and `hover`, Fox Pilot scrolls the element into view and checks that it is visible, enabled (not for `hover`) and not covered by another element at its center. It retries these checks for 2 seconds (`--timeout <ms>` to change), then fails with a stable error code. Use `--force` to skip the checks.
+
+A click sends the full event sequence of a mouse: `pointerdown`, `mousedown`, `pointerup`, `mouseup`, `click`. `fill`, `type` and `select` set the value with the native setter, so React and Vue see the change. `check` and `uncheck` click the label of a hidden checkbox, and fail when the state does not change.
+
+| Error code | Description |
+|------------|-------------|
+| `ELEMENT_NOT_FOUND` | No element matches the selector or the ref |
+| `ELEMENT_DETACHED` | The element of the ref is no longer in the page |
+| `ELEMENT_NOT_VISIBLE` | The element has no size, or is `display: none` or `visibility: hidden` |
+| `ELEMENT_DISABLED` | The element (or the option) is disabled |
+| `ELEMENT_COVERED` | Another element (for example a modal or a cookie banner) gets the click |
+| `NOT_EDITABLE` | `fill` or `type` on an element that does not accept text, or a read-only input |
+| `INVALID_VALUE` | The input does not accept the value (for example text in a number input) |
+| `INVALID_ELEMENT` | Wrong element kind (for example `select` on an input) |
+| `STATE_NOT_CHANGED` | `check` or `uncheck` clicked, but the state did not change |
+
+The CLI shows the code before the message, for example `✗ ELEMENT_COVERED: Element button#submit is covered by div.cookie-banner`.
+
 #### Data Extraction
 
 ```bash
@@ -215,6 +233,8 @@ fox-pilot eval "window.scrollY"
 | `--tab-mode <window\|group>` | Where to open the agent tab for this command (default: popup setting) |
 | `--tab-id <id>` | Run the command in this tab, not in the agent tab |
 | `--session <name>` | Session name (default: `FOX_PILOT_SESSION` or `cli`) |
+| `--force` | Skip the actionability checks of an action |
+| `--timeout <ms>` | Time to wait for the element of an action to be actionable (default: 2000) |
 | `--help` | Show help |
 | `--version` | Show version |
 
