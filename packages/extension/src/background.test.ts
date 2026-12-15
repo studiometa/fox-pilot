@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { createContext, runInContext } from 'node:vm';
 
@@ -11,7 +11,13 @@ function createEvent() {
   return {
     listeners,
     addListener: (fn: Listener) => listeners.push(fn),
-    emit: (...args: any[]) => listeners.forEach((fn) => fn(...args)),
+    removeListener: (fn: Listener) => {
+      const index = listeners.indexOf(fn);
+      if (index !== -1) {
+        listeners.splice(index, 1);
+      }
+    },
+    emit: (...args: any[]) => [...listeners].forEach((fn) => fn(...args)),
   };
 }
 
@@ -22,6 +28,7 @@ interface MockTab {
   title: string;
   active: boolean;
   groupId?: number;
+  status?: string;
 }
 
 /**
@@ -41,9 +48,62 @@ function createBrowser({ withGroups = true, storedMode }: { withGroups?: boolean
   tabs.set(1, { id: 1, windowId: 1, url: 'https://user.example', title: 'User', active: true });
 
   const tabsOnRemoved = createEvent();
+  const tabsOnUpdated = createEvent();
   const windowsOnRemoved = createEvent();
   const windowsOnFocusChanged = createEvent();
   const groupsOnRemoved = createEvent();
+  const webNavigation = {
+    onBeforeNavigate: createEvent(),
+    onCommitted: createEvent(),
+    onDOMContentLoaded: createEvent(),
+    onCompleted: createEvent(),
+    onErrorOccurred: createEvent(),
+    onReferenceFragmentUpdated: createEvent(),
+    onHistoryStateUpdated: createEvent(),
+  };
+
+  /**
+   * Page loads. With `auto`, a navigation emits all its events at once
+   * (after the navigation call returns). Else, tests emit the events.
+   */
+  const navigation = {
+    auto: true,
+    /** URL that back() and forward() load, null for no history */
+    historyUrl: 'https://previous.example' as string | null,
+    start(tabId: number, url: string) {
+      const tab = tabs.get(tabId);
+      if (tab) {
+        Object.assign(tab, { url, status: 'loading' });
+      }
+      webNavigation.onBeforeNavigate.emit({ tabId, frameId: 0, url });
+      tabsOnUpdated.emit(tabId, { status: 'loading', url }, { ...tab });
+    },
+    commit(tabId: number, url: string) {
+      webNavigation.onCommitted.emit({ tabId, frameId: 0, url });
+    },
+    domContentLoaded(tabId: number, url: string) {
+      webNavigation.onDOMContentLoaded.emit({ tabId, frameId: 0, url });
+    },
+    complete(tabId: number, url: string) {
+      const tab = tabs.get(tabId);
+      if (tab) {
+        Object.assign(tab, { status: 'complete', title: `Title of ${url}` });
+      }
+      webNavigation.onCompleted.emit({ tabId, frameId: 0, url });
+      tabsOnUpdated.emit(tabId, { status: 'complete' }, { ...tab });
+    },
+    load(tabId: number, url: string) {
+      navigation.start(tabId, url);
+      navigation.commit(tabId, url);
+      navigation.domContentLoaded(tabId, url);
+      navigation.complete(tabId, url);
+    },
+    trigger(tabId: number, url: string | null) {
+      if (navigation.auto && url !== null) {
+        setTimeout(() => navigation.load(tabId, url), 0);
+      }
+    },
+  };
 
   const createTab = ({ url = 'about:blank', windowId = 1, active = true }: Partial<MockTab>) => {
     const tab: MockTab = { id: nextTabId++, windowId, url, title: '', active };
@@ -81,16 +141,20 @@ function createBrowser({ withGroups = true, storedMode }: { withGroups?: boolean
       create: vi.fn(async (props: Partial<MockTab>) => ({ ...createTab(props) })),
       update: vi.fn(async (id: number, props: Partial<MockTab>) => {
         const tab = tabs.get(id)!;
-        Object.assign(tab, props);
+        const { url, ...rest } = props;
+        Object.assign(tab, rest);
+        if (url !== undefined) {
+          navigation.trigger(id, url);
+        }
         return { ...tab };
       }),
       remove: vi.fn(async (id: number) => {
         tabs.delete(id);
         tabsOnRemoved.emit(id, {});
       }),
-      reload: vi.fn(async () => null),
-      goBack: vi.fn(async () => null),
-      goForward: vi.fn(async () => null),
+      reload: vi.fn(async (id: number) => navigation.trigger(id, tabs.get(id)?.url ?? null)),
+      goBack: vi.fn(async (id: number) => navigation.trigger(id, navigation.historyUrl)),
+      goForward: vi.fn(async (id: number) => navigation.trigger(id, navigation.historyUrl)),
       sendMessage: vi.fn(async (_id: number, message: unknown) => ({ received: message })),
       executeScript: vi.fn(async () => []),
       captureTab: vi.fn(async (id: number) => `data:image/png;base64,tab-${id}`),
@@ -109,7 +173,9 @@ function createBrowser({ withGroups = true, storedMode }: { withGroups?: boolean
           })
         : undefined,
       onRemoved: tabsOnRemoved,
+      onUpdated: tabsOnUpdated,
     },
+    webNavigation,
     windows: {
       create: vi.fn(async ({ url, focused }: { url: string; focused?: boolean }) => {
         const win = { id: nextWindowId++, focused: focused !== false };
@@ -174,18 +240,20 @@ function createBrowser({ withGroups = true, storedMode }: { withGroups?: boolean
     windowsOnFocusChanged.emit(windowId);
   };
 
-  return { browser, tabs, windows, groups, closeWindow, focusWindow };
+  return { browser, tabs, windows, groups, closeWindow, focusWindow, navigation, webNavigation };
 }
 
 /**
  * Load background.js in an isolated context with the fake browser.
  */
-function loadBackground(options: Parameters<typeof createBrowser>[0] = {}) {
+function loadBackground(options: Parameters<typeof createBrowser>[0] & { realTimers?: boolean } = {}) {
   const mock = createBrowser(options);
   const context = createContext({
     browser: mock.browser,
-    console: { log: () => null, warn: () => null, error: () => null },
-    setTimeout: () => 0,
+    console: { log: () => {}, warn: () => {}, error: () => {} },
+    // Real timers call the global functions, so that vi.useFakeTimers() works
+    setTimeout: options.realTimers ? (fn: () => void, ms?: number) => setTimeout(fn, ms) : () => 0,
+    clearTimeout: options.realTimers ? (id: ReturnType<typeof setTimeout>) => clearTimeout(id) : () => {},
   });
   runInContext(source, context);
   const run = (method: string, params: object = {}) => context.executeCommand(method, params);
@@ -550,6 +618,176 @@ describe('background agent tab', () => {
       await expect(env.run('evaluate', { code: 'x', tabId: 1 })).resolves.toEqual({
         error: { code: 'EVAL_ERROR', message: 'x' },
       });
+    });
+  });
+
+  describe('page load waits', () => {
+    /** Wait until the pending promise has registered its listeners */
+    const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+    /** Track if a promise is settled */
+    function track<T>(promise: Promise<T>) {
+      const state = { settled: false, value: undefined as T | undefined, error: undefined as any };
+      promise.then(
+        (value) => Object.assign(state, { settled: true, value }),
+        (error) => Object.assign(state, { settled: true, error })
+      );
+      return state;
+    }
+
+    beforeEach(() => {
+      env = loadBackground({ realTimers: true });
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('navigate waits for the load and returns the URL and title', async () => {
+      const result = await env.run('navigate', { url: 'https://example.com', tabId: 1 });
+
+      expect(result).toEqual({
+        success: true,
+        tabId: 1,
+        url: 'https://example.com',
+        title: 'Title of https://example.com',
+      });
+    });
+
+    it('navigate resolves only after the load event', async () => {
+      env.navigation.auto = false;
+      const state = track(env.run('navigate', { url: 'https://example.com', tabId: 1 }));
+      await flush();
+
+      env.navigation.start(1, 'https://example.com');
+      env.navigation.commit(1, 'https://example.com');
+      env.navigation.domContentLoaded(1, 'https://example.com');
+      await flush();
+      expect(state.settled).toBe(false);
+
+      env.navigation.complete(1, 'https://example.com');
+      await vi.waitFor(() => expect(state.settled).toBe(true));
+      expect(state.value.success).toBe(true);
+    });
+
+    it('navigate with waitUntil "domcontentloaded" resolves before the load event', async () => {
+      env.navigation.auto = false;
+      const state = track(
+        env.run('navigate', { url: 'https://example.com', tabId: 1, waitUntil: 'domcontentloaded' })
+      );
+      await flush();
+
+      env.navigation.start(1, 'https://example.com');
+      env.navigation.commit(1, 'https://example.com');
+      await flush();
+      expect(state.settled).toBe(false);
+
+      env.navigation.domContentLoaded(1, 'https://example.com');
+      await vi.waitFor(() => expect(state.settled).toBe(true));
+    });
+
+    it('navigate with waitUntil "commit" resolves at the commit', async () => {
+      env.navigation.auto = false;
+      const state = track(env.run('navigate', { url: 'https://example.com', tabId: 1, waitUntil: 'commit' }));
+      await flush();
+
+      env.navigation.start(1, 'https://example.com');
+      env.navigation.commit(1, 'https://example.com');
+
+      await vi.waitFor(() => expect(state.settled).toBe(true));
+    });
+
+    it('navigate with waitUntil "none" does not wait', async () => {
+      env.navigation.auto = false;
+
+      await expect(
+        env.run('navigate', { url: 'https://example.com', tabId: 1, waitUntil: 'none' })
+      ).resolves.toMatchObject({ success: true, tabId: 1 });
+    });
+
+    it('navigate ignores the about:blank load of a new agent tab', async () => {
+      env.navigation.auto = false;
+      const state = track(env.run('navigate', { url: 'https://example.com' }));
+      await vi.waitFor(() => expect(env.browser.tabs.update).toHaveBeenCalled());
+      const { agentTabId } = await env.run('getConfig');
+
+      env.navigation.load(agentTabId, 'about:blank');
+      await flush();
+      expect(state.settled).toBe(false);
+
+      env.navigation.load(agentTabId, 'https://example.com');
+      await vi.waitFor(() => expect(state.settled).toBe(true));
+      expect(state.value.url).toBe('https://example.com');
+    });
+
+    it('navigate resolves at once for a same-document navigation', async () => {
+      env.navigation.auto = false;
+      const state = track(env.run('navigate', { url: 'https://user.example/#section', tabId: 1 }));
+      await flush();
+
+      env.webNavigation.onReferenceFragmentUpdated.emit({ tabId: 1, frameId: 0, url: 'https://user.example/#section' });
+
+      await vi.waitFor(() => expect(state.settled).toBe(true));
+      expect(state.error).toBeUndefined();
+    });
+
+    it('navigate ignores the events of other tabs and frames', async () => {
+      env.navigation.auto = false;
+      const state = track(env.run('navigate', { url: 'https://example.com', tabId: 1 }));
+      await flush();
+
+      env.navigation.load(999, 'https://other.example');
+      env.navigation.start(1, 'https://example.com');
+      env.webNavigation.onCompleted.emit({ tabId: 1, frameId: 5, url: 'https://ads.example' });
+      await flush();
+
+      expect(state.settled).toBe(false);
+    });
+
+    it('navigate fails with NAVIGATION_FAILED when the page does not load', async () => {
+      env.navigation.auto = false;
+      const state = track(env.run('navigate', { url: 'https://unknown.invalid', tabId: 1 }));
+      await flush();
+
+      env.navigation.start(1, 'https://unknown.invalid');
+      env.webNavigation.onErrorOccurred.emit({ tabId: 1, frameId: 0, url: 'https://unknown.invalid', error: 'NS_ERROR_UNKNOWN_HOST' });
+      env.navigation.complete(1, 'https://unknown.invalid');
+
+      await vi.waitFor(() => expect(state.settled).toBe(true));
+      expect(state.error).toMatchObject({
+        code: 'NAVIGATION_FAILED',
+        message: 'Navigation failed: NS_ERROR_UNKNOWN_HOST',
+      });
+    });
+
+    it('navigate fails with TIMEOUT when the page does not load in time', async () => {
+      env.navigation.auto = false;
+
+      await expect(
+        env.run('navigate', { url: 'https://slow.example', tabId: 1, timeout: 50 })
+      ).rejects.toMatchObject({ code: 'TIMEOUT', message: 'Timeout 50ms waiting for "load"' });
+    });
+
+    it('navigate rejects an invalid waitUntil', async () => {
+      await expect(
+        env.run('navigate', { url: 'https://example.com', tabId: 1, waitUntil: 'idle' })
+      ).rejects.toMatchObject({ code: 'INVALID_WAIT_UNTIL' });
+    });
+
+    it('back, forward and reload wait for the load', async () => {
+      expect(await env.run('back', { tabId: 1 })).toMatchObject({ success: true, url: 'https://previous.example' });
+      expect(await env.run('forward', { tabId: 1 })).toMatchObject({ success: true, url: 'https://previous.example' });
+      expect(await env.run('reload', { tabId: 1 })).toMatchObject({ success: true, url: 'https://previous.example' });
+    });
+
+    it('back without history stops waiting and returns navigated: false', async () => {
+      vi.useFakeTimers();
+      env.navigation.historyUrl = null;
+
+      const promise = env.run('back', { tabId: 1 });
+      await vi.advanceTimersByTimeAsync(2000);
+
+      await expect(promise).resolves.toMatchObject({ success: true, navigated: false, url: 'https://user.example' });
     });
   });
 });
