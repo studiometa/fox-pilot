@@ -22,6 +22,12 @@ export async function security(): Promise<void> {
   }
   console.log(`Allowed domains:    ${domains}`);
   console.log(`Content boundaries: ${config.contentBoundaries ? 'on' : 'off'}`);
-  console.log(`Policy:             ${Object.entries(config.policy).map(([action, decision]) => `${action}=${decision}`).join(', ')}`);
-  console.log(`Confirmation:       denied after ${Math.round(config.confirmationTimeout / 1000)} s`);
+  console.log(
+    `Policy:             ${Object.entries(config.policy)
+      .map(([action, decision]) => `${action}=${decision}`)
+      .join(', ')}`,
+  );
+  console.log(
+    `Confirmation:       denied after ${Math.round(config.confirmationTimeout / 1000)} s`,
+  );
 }

@@ -11,7 +11,8 @@ import type { Flags } from '../args.ts';
 import { getClient } from '../client.ts';
 import { output, error, isOutputJson } from '../output.ts';
 
-export const BATCH_USAGE = 'Usage: fox-pilot batch [file] [--stop-on-error]  (reads JSON from stdin when no file is given)';
+export const BATCH_USAGE =
+  'Usage: fox-pilot batch [file] [--stop-on-error]  (reads JSON from stdin when no file is given)';
 
 export interface BatchInput {
   commands: BatchCommand[];
@@ -55,7 +56,9 @@ export function parseBatchInput(text: string): BatchInput {
   }
 
   if (!Array.isArray(commands)) {
-    throw new Error('Invalid batch input: give an array of commands, or an object with a "commands" array');
+    throw new Error(
+      'Invalid batch input: give an array of commands, or an object with a "commands" array',
+    );
   }
 
   const parsed = commands.map((command: unknown, index): BatchCommand => {
@@ -64,12 +67,19 @@ export function parseBatchInput(text: string): BatchInput {
     }
     const { method, params } = command as Record<string, unknown>;
     if (typeof method !== 'string' || method === '') {
-      throw new Error(`Invalid batch command at index ${index}: "method" must be a non-empty string`);
+      throw new Error(
+        `Invalid batch command at index ${index}: "method" must be a non-empty string`,
+      );
     }
-    if (params !== undefined && (params === null || typeof params !== 'object' || Array.isArray(params))) {
+    if (
+      params !== undefined &&
+      (params === null || typeof params !== 'object' || Array.isArray(params))
+    ) {
       throw new Error(`Invalid batch command at index ${index}: "params" must be an object`);
     }
-    return params === undefined ? { method } : { method, params: params as Record<string, unknown> };
+    return params === undefined
+      ? { method }
+      : { method, params: params as Record<string, unknown> };
   });
 
   return { commands: parsed, options };

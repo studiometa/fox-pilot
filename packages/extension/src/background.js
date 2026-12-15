@@ -325,7 +325,6 @@ async function executeCommand(method, params, sessionId) {
   }
 
   return security.contentBoundaries ? applyContentBoundaries(method, result) : result;
-
 }
 
 // ============================================================================
@@ -558,9 +557,9 @@ async function getConsole({ level, clear = false, ...target } = {}) {
   const buffer = consoleBuffers.get(tab.id);
   const all = buffer ? buffer.messages : [];
 
-  const messages = all.filter((entry) =>
-    (levels === null || levels.includes(entry.level)) &&
-    matchesFrame(entry, target.frameId)
+  const messages = all.filter(
+    (entry) =>
+      (levels === null || levels.includes(entry.level)) && matchesFrame(entry, target.frameId),
   );
   const dropped = buffer ? buffer.droppedMessages : 0;
 
@@ -609,7 +608,7 @@ function parseConsoleLevels(level) {
     if (!CONSOLE_LEVELS.includes(item)) {
       throw createError(
         'INVALID_LEVEL',
-        `Invalid console level: ${item}. Use one of: ${CONSOLE_LEVELS.join(', ')}`
+        `Invalid console level: ${item}. Use one of: ${CONSOLE_LEVELS.join(', ')}`,
       );
     }
   }
@@ -892,7 +891,7 @@ async function waitForUrl({ url, timeout, waitUntil, ...target }) {
     if (Date.now() >= deadline) {
       throw createError(
         'TIMEOUT',
-        `Timeout ${timeoutMs}ms waiting for URL ${url} (current URL: ${current.url})`
+        `Timeout ${timeoutMs}ms waiting for URL ${url} (current URL: ${current.url})`,
       );
     }
     await delay(WAIT_POLLING_INTERVAL);
@@ -908,7 +907,7 @@ async function waitForLoadState({ state = 'load', timeout, ...target } = {}) {
   if (!LOAD_STATES.includes(state)) {
     throw createError(
       'INVALID_LOAD_STATE',
-      `Invalid load state: ${state}. Use one of: ${LOAD_STATES.join(', ')}`
+      `Invalid load state: ${state}. Use one of: ${LOAD_STATES.join(', ')}`,
     );
   }
   const timeoutMs = resolveTimeout(timeout);
@@ -921,7 +920,7 @@ async function waitForLoadState({ state = 'load', timeout, ...target } = {}) {
     await executeInContentScript(
       'waitForNetworkIdle',
       { timeout: Math.max(deadline - Date.now(), 0) },
-      { ...target, tabId: tab.id }
+      { ...target, tabId: tab.id },
     );
   }
 
@@ -1014,7 +1013,7 @@ function resolveWaitUntil(value) {
   if (!WAIT_UNTIL_VALUES.includes(value)) {
     throw createError(
       'INVALID_WAIT_UNTIL',
-      `Invalid waitUntil: ${value}. Use one of: ${WAIT_UNTIL_VALUES.join(', ')}`
+      `Invalid waitUntil: ${value}. Use one of: ${WAIT_UNTIL_VALUES.join(', ')}`,
     );
   }
   return value;
@@ -1129,7 +1128,11 @@ async function waitForTabState(tabId, state, timeoutMs) {
  * @param {(url: string) => boolean} [options.ignoreUrl] - Ignore the events of these URLs
  * @returns {Promise<{ success: true, tabId: number, url?: string, title?: string, navigated?: false }>}
  */
-async function navigateAndWait(tabId, trigger, { waitUntil, timeout, startTimeout, ignoreUrl = () => false } = {}) {
+async function navigateAndWait(
+  tabId,
+  trigger,
+  { waitUntil, timeout, startTimeout, ignoreUrl = () => false } = {},
+) {
   const mode = resolveWaitUntil(waitUntil);
   const timeoutMs = resolveTimeout(timeout);
 
@@ -1441,7 +1444,7 @@ async function resolveTabMode(mode) {
   if (!TAB_MODES.includes(mode)) {
     throw createError(
       'INVALID_TAB_MODE',
-      `Invalid tab mode: ${mode}. Use one of: ${TAB_MODES.join(', ')}`
+      `Invalid tab mode: ${mode}. Use one of: ${TAB_MODES.join(', ')}`,
     );
   }
   return mode;
@@ -1458,10 +1461,7 @@ async function resolveTabMode(mode) {
 function getContextualIdentities() {
   const api = browser.contextualIdentities;
   if (!api) {
-    throw createError(
-      'CONTAINERS_UNAVAILABLE',
-      'Containers are not available in this browser'
-    );
+    throw createError('CONTAINERS_UNAVAILABLE', 'Containers are not available in this browser');
   }
   return api;
 }
@@ -1870,7 +1870,10 @@ function releaseAllSessions() {
  *   the session tab was closed, instead of failing with TAB_GONE
  * @returns {Promise<browser.tabs.Tab>}
  */
-async function getTargetTab({ tabId, tabMode, container, session } = {}, { recreate = false } = {}) {
+async function getTargetTab(
+  { tabId, tabMode, container, session } = {},
+  { recreate = false } = {},
+) {
   const current = getSession(session);
   if (tabId !== undefined && tabId !== null) {
     const tab = await getTabById(tabId);
@@ -1918,7 +1921,7 @@ async function getAgentTab(session, tabMode, recreate = false, container) {
   if (session.tabGone && !recreate) {
     throw createError(
       'TAB_GONE',
-      'The tab of this session was closed. Use navigate or newTab to open a new tab'
+      'The tab of this session was closed. Use navigate or newTab to open a new tab',
     );
   }
 
@@ -1971,7 +1974,7 @@ async function createTabInAgentWindow(session, url, cookieStoreId) {
       // is not visible to the user. An active tab keeps normal rendering and
       // timers, which helps page scripts and screenshots.
       return await browser.tabs.create(
-        withCookieStoreId({ windowId: session.windowId, url, active: true }, cookieStoreId)
+        withCookieStoreId({ windowId: session.windowId, url, active: true }, cookieStoreId),
       );
     } catch {
       session.windowId = null;
@@ -2017,7 +2020,9 @@ async function createUnfocusedWindow(url, cookieStoreId) {
 
   let agentWindow;
   try {
-    agentWindow = await browser.windows.create(withCookieStoreId({ url, focused: false }, cookieStoreId));
+    agentWindow = await browser.windows.create(
+      withCookieStoreId({ url, focused: false }, cookieStoreId),
+    );
   } catch (error) {
     console.warn('[Fox Pilot] Cannot create an unfocused window:', error);
     agentWindow = await browser.windows.create(withCookieStoreId({ url }, cookieStoreId));
@@ -2067,9 +2072,7 @@ async function findUserWindow() {
   // the focus most recently
   const windows = await browser.windows.getAll({ windowTypes: ['normal'] }).catch(() => []);
   const candidates = windows.filter(isUserWindow);
-  candidates.sort(
-    (a, b) => (windowFocusOrder.get(b.id) || 0) - (windowFocusOrder.get(a.id) || 0),
-  );
+  candidates.sort((a, b) => (windowFocusOrder.get(b.id) || 0) - (windowFocusOrder.get(a.id) || 0));
   return candidates[0] || null;
 }
 
@@ -2126,9 +2129,10 @@ async function addTabToAgentGroup(session, tab) {
 
   try {
     const groupId = await findAgentGroup(session, tab.windowId);
-    const options = groupId === null
-      ? { tabIds: [tab.id], createProperties: { windowId: tab.windowId } }
-      : { tabIds: [tab.id], groupId };
+    const options =
+      groupId === null
+        ? { tabIds: [tab.id], createProperties: { windowId: tab.windowId } }
+        : { tabIds: [tab.id], groupId };
 
     session.groupId = await browser.tabs.group(options);
 
@@ -2203,9 +2207,10 @@ const PAGE_UNLOAD_ERRORS = /Message manager disconnected|went out of scope/i;
  */
 async function executeInContentScript(action, params = {}, target = params) {
   const tab = await getTargetTab(target);
-  const frameId = target.frameId === undefined || target.frameId === null
-    ? getSelectedFrameId(tab.id)
-    : validateFrameId(target.frameId);
+  const frameId =
+    target.frameId === undefined || target.frameId === null
+      ? getSelectedFrameId(tab.id)
+      : validateFrameId(target.frameId);
   const { tabId, tabMode, container, session, frameId: _frameId, ...actionParams } = params;
   const message = { action, params: actionParams, refBase: nextRefNumbers.get(tab.id) || 1 };
   const options = { frameId };
@@ -2217,7 +2222,10 @@ async function executeInContentScript(action, params = {}, target = params) {
     if (PAGE_UNLOAD_ERRORS.test(error && error.message)) {
       // The action ran, but the page unloaded before the response: do not
       // run it again in the new page
-      throw createError('PAGE_UNLOADED', `The page unloaded during "${action}": take a new snapshot`);
+      throw createError(
+        'PAGE_UNLOADED',
+        `The page unloaded during "${action}": take a new snapshot`,
+      );
     }
     if (frameId !== MAIN_FRAME_ID && !(await getFrame(tab.id, frameId))) {
       if (selectedFrames.get(tab.id) === frameId) {

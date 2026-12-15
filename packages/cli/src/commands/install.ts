@@ -65,7 +65,7 @@ function findBinaryPath(): string {
 
   throw new Error(
     `Native host binary not found. Please ensure ${platformPkg} is installed.\n` +
-    `Run: npm install ${platformPkg}`
+      `Run: npm install ${platformPkg}`,
   );
 }
 
@@ -138,8 +138,12 @@ export async function install(): Promise<void> {
   if (platform() === 'win32') {
     console.log('\n⚠ Windows requires a registry entry.');
     console.log('Run the following in an elevated PowerShell:\n');
-    console.log(`New-Item -Path "HKCU:\\Software\\Mozilla\\NativeMessagingHosts\\${HOST_NAME}" -Force`);
-    console.log(`Set-ItemProperty -Path "HKCU:\\Software\\Mozilla\\NativeMessagingHosts\\${HOST_NAME}" -Name "(Default)" -Value "${manifestPath}"`);
+    console.log(
+      `New-Item -Path "HKCU:\\Software\\Mozilla\\NativeMessagingHosts\\${HOST_NAME}" -Force`,
+    );
+    console.log(
+      `Set-ItemProperty -Path "HKCU:\\Software\\Mozilla\\NativeMessagingHosts\\${HOST_NAME}" -Name "(Default)" -Value "${manifestPath}"`,
+    );
   }
 
   console.log('\n✅ Installation complete!\n');

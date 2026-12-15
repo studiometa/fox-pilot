@@ -120,12 +120,18 @@ function parseDomainList(value) {
   } else if (typeof value === 'string') {
     entries = value.split(/[\s,]+/);
   } else {
-    throw createSecurityError('INVALID_SECURITY_OPTION', 'allowedDomains must be a list of domains');
+    throw createSecurityError(
+      'INVALID_SECURITY_OPTION',
+      'allowedDomains must be a list of domains',
+    );
   }
   const domains = [];
   for (const entry of entries) {
     if (typeof entry !== 'string') {
-      throw createSecurityError('INVALID_SECURITY_OPTION', 'allowedDomains must be a list of domains');
+      throw createSecurityError(
+        'INVALID_SECURITY_OPTION',
+        'allowedDomains must be a list of domains',
+      );
     }
     const domain = normalizeDomain(entry);
     if (domain && !domains.includes(domain)) {
@@ -155,13 +161,13 @@ function parsePolicy(value) {
     if (!POLICY_ACTIONS.includes(action)) {
       throw createSecurityError(
         'INVALID_SECURITY_OPTION',
-        `Unknown policy action: ${action}. Use one of: ${POLICY_ACTIONS.join(', ')}`
+        `Unknown policy action: ${action}. Use one of: ${POLICY_ACTIONS.join(', ')}`,
       );
     }
     if (!POLICY_VALUES.includes(decision)) {
       throw createSecurityError(
         'INVALID_SECURITY_OPTION',
-        `Invalid policy for ${action}: ${decision}. Use one of: ${POLICY_VALUES.join(', ')}`
+        `Invalid policy for ${action}: ${decision}. Use one of: ${POLICY_VALUES.join(', ')}`,
       );
     }
     policy[action] = decision;
@@ -428,9 +434,7 @@ function createNonce() {
  */
 function wrapPageContent(content, nonce) {
   return (
-    `<<<PAGE_CONTENT nonce=${nonce}>>>\n` +
-    `${content}\n` +
-    `<<<END_PAGE_CONTENT nonce=${nonce}>>>`
+    `<<<PAGE_CONTENT nonce=${nonce}>>>\n` + `${content}\n` + `<<<END_PAGE_CONTENT nonce=${nonce}>>>`
   );
 }
 
@@ -489,7 +493,10 @@ async function authorizeAction(security, action, detail) {
   }
   const allowed = await requestConfirmation({ action, detail });
   if (!allowed) {
-    throw createSecurityError('ACTION_NOT_CONFIRMED', `Action not confirmed by the user: ${detail}`);
+    throw createSecurityError(
+      'ACTION_NOT_CONFIRMED',
+      `Action not confirmed by the user: ${detail}`,
+    );
   }
 }
 
@@ -600,7 +607,7 @@ function showConfirmationNotification(entry, timeoutMs) {
       message:
         `The agent wants to ${entry.detail}. ` +
         `Open the Fox Pilot popup to allow or deny. Denied after ${seconds} s.`,
-    })
+    }),
   ).catch(() => null);
 }
 
@@ -725,7 +732,10 @@ async function checkAgentRequest(details) {
   const security = mergeSecuritySettings(await getStoredSecuritySettings(), options);
 
   if (!isUrlAllowed(details.url, security.domainLists)) {
-    console.warn('[Fox Pilot] Blocked navigation to a domain that is not allowed:', describeUrl(details.url));
+    console.warn(
+      '[Fox Pilot] Blocked navigation to a domain that is not allowed:',
+      describeUrl(details.url),
+    );
     return { cancel: true };
   }
 
@@ -762,7 +772,7 @@ function initSecurity() {
     browser.webRequest.onBeforeRequest.addListener(
       onBeforeAgentRequest,
       { urls: ['<all_urls>'], types: ['main_frame'] },
-      ['blocking']
+      ['blocking'],
     );
   }
 

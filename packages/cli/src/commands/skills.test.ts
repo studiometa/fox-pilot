@@ -14,12 +14,14 @@ describe('skills command', () => {
   it('adds the version to the front matter', () => {
     const content = '---\nname: fox-pilot\ndescription: Test\n---\n\n# Title\n';
     expect(addSkillVersion(content, '1.2.3')).toBe(
-      '---\nname: fox-pilot\ndescription: Test\nmetadata:\n  version: "1.2.3"\n---\n\n# Title\n'
+      '---\nname: fox-pilot\ndescription: Test\nmetadata:\n  version: "1.2.3"\n---\n\n# Title\n',
     );
   });
 
   it('adds a front matter when there is none', () => {
-    expect(addSkillVersion('# Title\n', '1.2.3')).toBe('---\nmetadata:\n  version: "1.2.3"\n---\n\n# Title\n');
+    expect(addSkillVersion('# Title\n', '1.2.3')).toBe(
+      '---\nmetadata:\n  version: "1.2.3"\n---\n\n# Title\n',
+    );
   });
 
   it('keeps an existing metadata block', () => {

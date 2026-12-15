@@ -212,7 +212,7 @@ async function checkConfirmations() {
 
       item.append(text, expires, actions);
       return item;
-    })
+    }),
   );
 }
 

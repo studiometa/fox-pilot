@@ -31,7 +31,11 @@
    */
   function waive(value) {
     try {
-      if (value && (typeof value === 'object' || typeof value === 'function') && value.wrappedJSObject) {
+      if (
+        value &&
+        (typeof value === 'object' || typeof value === 'function') &&
+        value.wrappedJSObject
+      ) {
         return value.wrappedJSObject;
       }
     } catch {
@@ -77,7 +81,10 @@
         return `[Function${value.name ? ` ${value.name}` : ''}]`;
       }
 
-      if (typeof value.message === 'string' && (typeof value.name === 'string' || typeof value.stack === 'string')) {
+      if (
+        typeof value.message === 'string' &&
+        (typeof value.name === 'string' || typeof value.stack === 'string')
+      ) {
         return `${value.name || 'Error'}: ${value.message}`;
       }
 
@@ -105,7 +112,9 @@
   function getStack(input) {
     try {
       const value = waive(input);
-      return value && typeof value.stack === 'string' && value.stack ? truncate(value.stack) : undefined;
+      return value && typeof value.stack === 'string' && value.stack
+        ? truncate(value.stack)
+        : undefined;
     } catch {
       return;
     }
@@ -164,7 +173,10 @@
     }
     try {
       if (typeof cloneInto === 'function') {
-        const pageArgs = cloneInto(args, pageWindow, { cloneFunctions: true, wrapReflectors: true });
+        const pageArgs = cloneInto(args, pageWindow, {
+          cloneFunctions: true,
+          wrapReflectors: true,
+        });
         return original.apply(pageConsole, pageArgs);
       }
     } catch {
@@ -194,7 +206,7 @@
           return callOriginal(original, args);
         },
         pageConsole,
-        { defineAs: level }
+        { defineAs: level },
       );
     }
   }

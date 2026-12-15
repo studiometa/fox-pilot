@@ -6,7 +6,7 @@ process.env.FOX_PILOT_TOKEN = 'test-token';
 
 /**
  * Tests for native host message handling logic.
- * 
+ *
  * Note: The actual stdin/stdout and WebSocket communication is hard to test
  * in isolation. These tests focus on the message format and protocol.
  */
@@ -17,11 +17,11 @@ describe('Native Messaging Protocol', () => {
       const message = { id: '1', method: 'test' };
       const messageString = JSON.stringify(message);
       const messageBuffer = new TextEncoder().encode(messageString);
-      
+
       // Length should be encoded as 4-byte little-endian
       const lengthBuffer = new Uint8Array(4);
       new DataView(lengthBuffer.buffer).setUint32(0, messageBuffer.length, true);
-      
+
       expect(lengthBuffer[0]).toBe(messageBuffer.length & 0xff);
       expect(lengthBuffer[1]).toBe((messageBuffer.length >> 8) & 0xff);
       expect(lengthBuffer[2]).toBe((messageBuffer.length >> 16) & 0xff);
@@ -31,10 +31,10 @@ describe('Native Messaging Protocol', () => {
     it('should decode length from 4-byte little-endian prefix', () => {
       const expectedLength = 256; // 0x100
       const lengthBuffer = new Uint8Array([0x00, 0x01, 0x00, 0x00]);
-      
+
       const view = new DataView(lengthBuffer.buffer);
       const length = view.getUint32(0, true);
-      
+
       expect(length).toBe(expectedLength);
     });
   });
@@ -133,7 +133,7 @@ describe('Token Management', () => {
   it('should generate cryptographically secure tokens', () => {
     const { randomBytes } = require('node:crypto');
     const token = randomBytes(32).toString('hex');
-    
+
     expect(token).toHaveLength(64); // 32 bytes = 64 hex chars
     expect(token).toMatch(/^[a-f0-9]+$/);
   });
@@ -143,20 +143,20 @@ describe('Config File', () => {
   it('should use XDG config directory on Unix', () => {
     const { homedir, platform } = require('node:os');
     const { join } = require('node:path');
-    
+
     const os = platform();
-    
+
     if (os === 'darwin' || os === 'linux') {
       const xdgConfig = process.env.XDG_CONFIG_HOME || join(homedir(), '.config');
       const configDir = join(xdgConfig, 'fox-pilot');
-      
+
       expect(configDir).toContain('fox-pilot');
     }
   });
 
   it('should use APPDATA on Windows', () => {
     const { platform } = require('node:os');
-    
+
     if (platform() === 'win32') {
       const appData = process.env.APPDATA;
       expect(appData).toBeDefined();
@@ -190,7 +190,7 @@ describe('getRequestTimeout', () => {
           { method: 'waitForSelector', params: { selector: '#a', timeout: 10000 } },
           { method: 'getTitle' },
         ],
-      })
+      }),
     ).toBe(75000);
   });
 });

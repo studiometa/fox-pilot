@@ -63,13 +63,19 @@ export async function find(args: string[], flags: Flags): Promise<void> {
         if (!actionArgs[0]) {
           error('fill requires text argument');
         }
-        reportAction(`Filled element ${result.ref}`, await client.fill(result.ref, actionArgs.join(' '), options));
+        reportAction(
+          `Filled element ${result.ref}`,
+          await client.fill(result.ref, actionArgs.join(' '), options),
+        );
         break;
       case 'type':
         if (!actionArgs[0]) {
           error('type requires text argument');
         }
-        reportAction(`Typed into element ${result.ref}`, await client.type(result.ref, actionArgs.join(' '), options));
+        reportAction(
+          `Typed into element ${result.ref}`,
+          await client.type(result.ref, actionArgs.join(' '), options),
+        );
         break;
       default:
         error(`Unknown action: ${action}`);

@@ -29,6 +29,10 @@ export async function frame(args: string[]): Promise<void> {
   if (isOutputJson()) {
     output(result);
   } else {
-    success(frameId === 0 ? 'Selected the main frame' : `Selected frame ${frameId}${result.url ? ` (${result.url})` : ''}`);
+    success(
+      frameId === 0
+        ? 'Selected the main frame'
+        : `Selected frame ${frameId}${result.url ? ` (${result.url})` : ''}`,
+    );
   }
 }

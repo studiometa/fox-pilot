@@ -35,10 +35,16 @@ function loadHook() {
     },
   };
 
-  const exportFunction = vi.fn((fn: (...args: unknown[]) => unknown, target: Record<string, unknown>, { defineAs }: { defineAs: string }) => {
-    target[defineAs] = fn;
-    return fn;
-  });
+  const exportFunction = vi.fn(
+    (
+      fn: (...args: unknown[]) => unknown,
+      target: Record<string, unknown>,
+      { defineAs }: { defineAs: string },
+    ) => {
+      target[defineAs] = fn;
+      return fn;
+    },
+  );
 
   const context = createContext({
     window,
@@ -61,10 +67,22 @@ function loadHook() {
       timers.shift()!();
     }
   };
-  const emit = (type: string, event: object) => (listeners.get(type) ?? []).forEach((fn) => fn(event));
-  const sentEntries = () => browser.runtime.sendMessage.mock.calls.flatMap((call: any[]) => call[0].entries);
+  const emit = (type: string, event: object) =>
+    (listeners.get(type) ?? []).forEach((fn) => fn(event));
+  const sentEntries = () =>
+    browser.runtime.sendMessage.mock.calls.flatMap((call: any[]) => call[0].entries);
 
-  return { window, pageConsole, original, browser, exportFunction, flush, emit, sentEntries, context };
+  return {
+    window,
+    pageConsole,
+    original,
+    browser,
+    exportFunction,
+    flush,
+    emit,
+    sentEntries,
+    context,
+  };
 }
 
 describe('console hook', () => {
@@ -119,8 +137,20 @@ describe('console hook', () => {
     expect(hook.browser.runtime.sendMessage).toHaveBeenCalledWith({
       type: 'foxPilotConsole',
       entries: [
-        { kind: 'console', level: 'log', text: 'hello world', url: 'https://page.example/', timestamp: 42 },
-        { kind: 'console', level: 'error', text: 'failed: {"code":42}', url: 'https://page.example/', timestamp: 42 },
+        {
+          kind: 'console',
+          level: 'log',
+          text: 'hello world',
+          url: 'https://page.example/',
+          timestamp: 42,
+        },
+        {
+          kind: 'console',
+          level: 'error',
+          text: 'failed: {"code":42}',
+          url: 'https://page.example/',
+          timestamp: 42,
+        },
       ],
     });
   });
@@ -130,12 +160,21 @@ describe('console hook', () => {
     const cyclic: Record<string, unknown> = {};
     cyclic.self = cyclic;
 
-    hook.pageConsole.log!(err, { nodeName: 'DIV', nodeType: 1, id: 'app' }, function named() {
-      return null;
-    }, null, undefined, cyclic);
+    hook.pageConsole.log!(
+      err,
+      { nodeName: 'DIV', nodeType: 1, id: 'app' },
+      function named() {
+        return null;
+      },
+      null,
+      undefined,
+      cyclic,
+    );
     hook.flush();
 
-    expect(hook.sentEntries()[0].text).toBe('TypeError: bad value <div#app> [Function named] null undefined [object Object]');
+    expect(hook.sentEntries()[0].text).toBe(
+      'TypeError: bad value <div#app> [Function named] null undefined [object Object]',
+    );
   });
 
   it('cuts long messages', () => {

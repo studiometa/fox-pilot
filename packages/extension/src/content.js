@@ -74,7 +74,7 @@
     const number = Number(match[1]);
     if (pageRefStart === null || number < pageRefStart || number > refCounter) {
       const error = new Error(
-        `Ref ${ref} is not from the current page (the page changed since the snapshot). Take a new snapshot.`
+        `Ref ${ref} is not from the current page (the page changed since the snapshot). Take a new snapshot.`,
       );
       error.code = 'STALE_REF';
       throw error;
@@ -84,7 +84,9 @@
     if (!stored) {
       return null;
     }
-    return typeof WeakRef === 'function' && stored instanceof WeakRef ? stored.deref() || null : stored;
+    return typeof WeakRef === 'function' && stored instanceof WeakRef
+      ? stored.deref() || null
+      : stored;
   }
 
   /**
@@ -341,9 +343,7 @@
     option: () => 'option',
     progress: () => 'progressbar',
     section: (el) =>
-      el.hasAttribute('aria-label') || el.hasAttribute('aria-labelledby')
-        ? 'region'
-        : null,
+      el.hasAttribute('aria-label') || el.hasAttribute('aria-labelledby') ? 'region' : null,
     select: (el) => (el.multiple ? 'listbox' : 'combobox'),
     summary: () => 'button',
     table: () => 'table',
@@ -577,8 +577,7 @@
 
       // Add extra attributes based on role
       if (role === 'heading') {
-        const level = element.getAttribute('aria-level') ||
-          element.tagName.match(/h(\d)/i)?.[1];
+        const level = element.getAttribute('aria-level') || element.tagName.match(/h(\d)/i)?.[1];
         if (level) {
           node.level = Number.parseInt(level);
         }
@@ -675,8 +674,27 @@
   const snapshotNodeInfo = new WeakMap();
 
   /** Ancestors that give a context to duplicate names */
-  const CONTEXT_TAGS = new Set(['article', 'li', 'tr', 'form', 'section', 'fieldset', 'dialog', 'aside', 'nav']);
-  const CONTEXT_ROLES = new Set(['article', 'listitem', 'row', 'form', 'region', 'group', 'dialog', 'navigation']);
+  const CONTEXT_TAGS = new Set([
+    'article',
+    'li',
+    'tr',
+    'form',
+    'section',
+    'fieldset',
+    'dialog',
+    'aside',
+    'nav',
+  ]);
+  const CONTEXT_ROLES = new Set([
+    'article',
+    'listitem',
+    'row',
+    'form',
+    'region',
+    'group',
+    'dialog',
+    'navigation',
+  ]);
 
   /**
    * Text of the first heading or legend in an element (depth-first)
@@ -690,7 +708,11 @@
     }
     for (const child of element.children) {
       const tagName = child.tagName.toLowerCase();
-      if (/^h[1-6]$/.test(tagName) || tagName === 'legend' || child.getAttribute('role') === 'heading') {
+      if (
+        /^h[1-6]$/.test(tagName) ||
+        tagName === 'legend' ||
+        child.getAttribute('role') === 'heading'
+      ) {
         const text = (child.textContent || '').trim();
         if (text) {
           return text;
@@ -849,7 +871,12 @@
    * @param {object} options
    * @returns {{ interactive: boolean, compact: boolean, depth: number|null, scope: string|null }}
    */
-  function normalizeSnapshotOptions({ interactive = false, compact = false, depth = null, scope = null } = {}) {
+  function normalizeSnapshotOptions({
+    interactive = false,
+    compact = false,
+    depth = null,
+    scope = null,
+  } = {}) {
     return { interactive: Boolean(interactive), compact: Boolean(compact), depth, scope };
   }
 
@@ -1081,7 +1108,9 @@
         : document.execCommand('delete', false);
       if (!inserted) {
         element.textContent = text;
-        element.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }));
+        element.dispatchEvent(
+          new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }),
+        );
       }
       return { success: true };
     }
@@ -1091,7 +1120,7 @@
     if (VALIDATED_INPUT_TYPES.has(getInputType(element)) && element.value !== text) {
       throw createError(
         'INVALID_VALUE',
-        `Cannot fill input[type=${getInputType(element)}] with "${text}"`
+        `Cannot fill input[type=${getInputType(element)}] with "${text}"`,
       );
     }
 
@@ -1100,7 +1129,7 @@
         bubbles: true,
         inputType: text ? 'insertText' : 'deleteContentBackward',
         data: text || null,
-      })
+      }),
     );
     element.dispatchEvent(new Event('change', { bubbles: true }));
 
@@ -1111,7 +1140,9 @@
    * Press a key or key combination
    */
   async function press({ selector, key }) {
-    const element = selector ? await findElement(selector) : document.activeElement || document.body;
+    const element = selector
+      ? await findElement(selector)
+      : document.activeElement || document.body;
 
     // Parse key combination (e.g., "Control+a", "Shift+Enter")
     const parts = key.split('+');
@@ -1154,7 +1185,10 @@
       prepare: (el) => {
         const control = getLabelControl(el);
         if (control.tagName.toLowerCase() !== 'select') {
-          throw createError('INVALID_ELEMENT', `Element is not a select: ${describeElement(control)}`);
+          throw createError(
+            'INVALID_ELEMENT',
+            `Element is not a select: ${describeElement(control)}`,
+          );
         }
         return control;
       },
@@ -1216,7 +1250,10 @@
       const control = getLabelControl(el);
       const kind = getCheckableKind(control);
       if (!kind) {
-        throw createError('INVALID_ELEMENT', `Element is not a checkbox or radio: ${describeElement(control)}`);
+        throw createError(
+          'INVALID_ELEMENT',
+          `Element is not a checkbox or radio: ${describeElement(control)}`,
+        );
       }
       if (!checked && (kind === 'radio' || kind === 'menuitemradio')) {
         throw createError('INVALID_ELEMENT', 'Cannot uncheck a radio button');
@@ -1244,7 +1281,7 @@
       if (Date.now() >= deadline) {
         throw createError(
           'STATE_NOT_CHANGED',
-          `Clicking ${describeElement(element)} did not ${checked ? 'check' : 'uncheck'} it`
+          `Clicking ${describeElement(element)} did not ${checked ? 'check' : 'uncheck'} it`,
         );
       }
       await sleep(ACTION_RETRY_INTERVAL);
@@ -1420,7 +1457,9 @@
     }
 
     if (matches.length === 0) {
-      const error = new Error(`No element found with role "${role}"${name ? ` and name "${name}"` : ''}`);
+      const error = new Error(
+        `No element found with role "${role}"${name ? ` and name "${name}"` : ''}`,
+      );
       error.code = 'ELEMENT_NOT_FOUND';
       throw error;
     }
@@ -1511,22 +1550,18 @@
     const searchText = text.toLowerCase();
 
     // Walk through all elements
-    const walker = document.createTreeWalker(
-      document.body,
-      NodeFilter.SHOW_ELEMENT,
-      {
-        acceptNode: (node) => {
-          if (!isElementVisible(node)) {
-            return NodeFilter.FILTER_REJECT;
-          }
-          const nodeText = node.textContent?.toLowerCase() || '';
-          if (exact ? nodeText === searchText : nodeText.includes(searchText)) {
-            return NodeFilter.FILTER_ACCEPT;
-          }
-          return NodeFilter.FILTER_SKIP;
-        },
-      }
-    );
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT, {
+      acceptNode: (node) => {
+        if (!isElementVisible(node)) {
+          return NodeFilter.FILTER_REJECT;
+        }
+        const nodeText = node.textContent?.toLowerCase() || '';
+        if (exact ? nodeText === searchText : nodeText.includes(searchText)) {
+          return NodeFilter.FILTER_ACCEPT;
+        }
+        return NodeFilter.FILTER_SKIP;
+      },
+    });
 
     let node;
     while ((node = walker.nextNode())) {
@@ -1569,7 +1604,7 @@
    */
   async function findByPlaceholder({ placeholder, index = 0 }) {
     const matches = Array.from(
-      document.querySelectorAll(`[placeholder*="${placeholder}" i]`)
+      document.querySelectorAll(`[placeholder*="${placeholder}" i]`),
     ).filter(isElementVisible);
 
     if (matches.length === 0) {
@@ -1700,7 +1735,7 @@
     if (!SELECTOR_STATES.includes(state)) {
       throw createError(
         'INVALID_STATE',
-        `Invalid state: ${state}. Use one of: ${SELECTOR_STATES.join(', ')}`
+        `Invalid state: ${state}. Use one of: ${SELECTOR_STATES.join(', ')}`,
       );
     }
 
@@ -1737,7 +1772,10 @@
       }
 
       if (Date.now() - startTime >= timeout) {
-        throw createError('TIMEOUT', `Timeout ${timeout}ms waiting for selector "${selector}" to be ${state}`);
+        throw createError(
+          'TIMEOUT',
+          `Timeout ${timeout}ms waiting for selector "${selector}" to be ${state}`,
+        );
       }
       await sleep(100);
     }
@@ -1977,9 +2015,10 @@
     if (element.id) {
       description += `#${element.id}`;
     }
-    const classes = typeof element.className === 'string'
-      ? element.className.trim().split(/\s+/).filter(Boolean).slice(0, 2)
-      : [];
+    const classes =
+      typeof element.className === 'string'
+        ? element.className.trim().split(/\s+/).filter(Boolean).slice(0, 2)
+        : [];
     if (classes.length) {
       description += `.${classes.join('.')}`;
     }
@@ -2006,13 +2045,16 @@
    *   click targets when the element is hidden or covered
    * @returns {Promise<{ element: Element, target: Element, point: { x: number, y: number } }>}
    */
-  async function waitForActionable(selector, {
-    timeout = DEFAULT_ACTION_TIMEOUT,
-    force = false,
-    enabled = true,
-    prepare = (element) => element,
-    alternatives = () => [],
-  } = {}) {
+  async function waitForActionable(
+    selector,
+    {
+      timeout = DEFAULT_ACTION_TIMEOUT,
+      force = false,
+      enabled = true,
+      prepare = (element) => element,
+      alternatives = () => [],
+    } = {},
+  ) {
     const deadline = Date.now() + (Number(timeout) || 0);
 
     for (;;) {
@@ -2078,7 +2120,10 @@
    */
   function assertVisible(element) {
     if (!element.isConnected) {
-      throw createError('ELEMENT_DETACHED', `Element is no longer in the page: ${describeElement(element)}`);
+      throw createError(
+        'ELEMENT_DETACHED',
+        `Element is no longer in the page: ${describeElement(element)}`,
+      );
     }
 
     const rect = element.getBoundingClientRect();
@@ -2093,7 +2138,10 @@
         !element.checkVisibility({ visibilityProperty: true }));
 
     if (hidden) {
-      throw createError('ELEMENT_NOT_VISIBLE', `Element is not visible: ${describeElement(element)}`);
+      throw createError(
+        'ELEMENT_NOT_VISIBLE',
+        `Element is not visible: ${describeElement(element)}`,
+      );
     }
   }
 
@@ -2158,7 +2206,10 @@
     const bottom = Math.min(rect.bottom, window.innerHeight);
 
     if (right <= left || bottom <= top) {
-      throw createError('ELEMENT_NOT_VISIBLE', `Element is outside of the viewport: ${describeElement(element)}`);
+      throw createError(
+        'ELEMENT_NOT_VISIBLE',
+        `Element is outside of the viewport: ${describeElement(element)}`,
+      );
     }
 
     return { x: (left + right) / 2, y: (top + bottom) / 2 };
@@ -2212,7 +2263,10 @@
     const hit = deepElementFromPoint(point.x, point.y);
 
     if (!hit) {
-      throw createError('ELEMENT_NOT_VISIBLE', `Element is not rendered at its position: ${describeElement(element)}`);
+      throw createError(
+        'ELEMENT_NOT_VISIBLE',
+        `Element is not rendered at its position: ${describeElement(element)}`,
+      );
     }
 
     if (composedContains(element, hit)) {
@@ -2227,7 +2281,7 @@
 
     throw createError(
       'ELEMENT_COVERED',
-      `Element ${describeElement(element)} is covered by ${describeElement(hit)}`
+      `Element ${describeElement(element)} is covered by ${describeElement(hit)}`,
     );
   }
 
@@ -2270,7 +2324,10 @@
       (tagName === 'input' && !NON_EDITABLE_INPUT_TYPES.has(getInputType(control)));
 
     if (!isTextControl && !control.isContentEditable) {
-      throw createError('NOT_EDITABLE', `Element does not accept text: ${describeElement(control)}`);
+      throw createError(
+        'NOT_EDITABLE',
+        `Element does not accept text: ${describeElement(control)}`,
+      );
     }
 
     if (isTextControl && control.readOnly) {
@@ -2360,14 +2417,16 @@
       // execCommand dispatches the input events and keeps the editor history
       if (!document.execCommand('insertText', false, text)) {
         element.append(text);
-        element.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }));
+        element.dispatchEvent(
+          new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }),
+        );
       }
       return;
     }
 
     const inputInit = { bubbles: true, inputType: 'insertText', data: text };
     const beforeInputAllowed = element.dispatchEvent(
-      new InputEvent('beforeinput', { ...inputInit, cancelable: true })
+      new InputEvent('beforeinput', { ...inputInit, cancelable: true }),
     );
     if (!beforeInputAllowed) {
       return;
@@ -2414,7 +2473,8 @@
    * @param {Element} target
    */
   function focusElement(target) {
-    const focusable = typeof target.closest === 'function' ? target.closest(FOCUSABLE_SELECTOR) : null;
+    const focusable =
+      typeof target.closest === 'function' ? target.closest(FOCUSABLE_SELECTOR) : null;
     if (focusable) {
       if (document.activeElement !== focusable) {
         focusable.focus({ preventScroll: true });
@@ -2464,7 +2524,7 @@
         pointerId: 1,
         pointerType: 'mouse',
         isPrimary: true,
-      })
+      }),
     );
   }
 
@@ -2507,7 +2567,10 @@
 
     const pointerDownAllowed = dispatchPointerEvent(target, 'pointerdown', point, { buttons: 1 });
     if (pointerDownAllowed) {
-      const mouseDownAllowed = dispatchMouseEvent(target, 'mousedown', point, { buttons: 1, detail: 1 });
+      const mouseDownAllowed = dispatchMouseEvent(target, 'mousedown', point, {
+        buttons: 1,
+        detail: 1,
+      });
       if (mouseDownAllowed) {
         focusElement(target);
       }

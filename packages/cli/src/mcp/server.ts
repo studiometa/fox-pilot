@@ -65,7 +65,9 @@ export class ClientProvider {
 }
 
 function isConnectionError(message: string): boolean {
-  return /connection closed|not connected|authentication failed|websocket|ECONNREFUSED/i.test(message);
+  return /connection closed|not connected|authentication failed|websocket|ECONNREFUSED/i.test(
+    message,
+  );
 }
 
 function getErrorMessage(err: unknown): string {
@@ -85,7 +87,7 @@ function getErrorMessage(err: unknown): string {
 export function createMcpServer(provider: ClientProvider, version: string): McpServer {
   const server = new McpServer(
     { name: 'fox-pilot', title: 'Fox Pilot', version },
-    { instructions: MCP_INSTRUCTIONS }
+    { instructions: MCP_INSTRUCTIONS },
   );
 
   for (const tool of tools) {
@@ -102,20 +104,25 @@ export function createMcpServer(provider: ClientProvider, version: string): McpS
         try {
           client = await provider.get();
         } catch (err) {
-          return errorResult(`Failed to connect to Fox Pilot: ${getErrorMessage(err)}. ${CONNECTION_HELP}`);
+          return errorResult(
+            `Failed to connect to Fox Pilot: ${getErrorMessage(err)}. ${CONNECTION_HELP}`,
+          );
         }
 
         try {
           return await tool.run(client, args as never);
         } catch (err) {
           const message = getErrorMessage(err);
-          const code = err && typeof err === 'object' && 'code' in err && err.code ? ` (${String(err.code)})` : '';
+          const code =
+            err && typeof err === 'object' && 'code' in err && err.code
+              ? ` (${String(err.code)})`
+              : '';
           if (isConnectionError(message)) {
             provider.reset();
           }
           return errorResult(`${message}${code}`);
         }
-      }
+      },
     );
   }
 

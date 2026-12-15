@@ -6,7 +6,7 @@ describe('batch command', () => {
   describe('parseBatchInput', () => {
     it('should accept an array of commands', () => {
       const input = parseBatchInput(
-        '[{"method":"navigate","params":{"url":"https://example.com"}},{"method":"getTitle"}]'
+        '[{"method":"navigate","params":{"url":"https://example.com"}},{"method":"getTitle"}]',
       );
       expect(input).toEqual({
         commands: [
@@ -19,7 +19,7 @@ describe('batch command', () => {
 
     it('should accept an object with commands and options', () => {
       const input = parseBatchInput(
-        JSON.stringify({ commands: [{ method: 'reload' }], stopOnError: true, tabId: 12 })
+        JSON.stringify({ commands: [{ method: 'reload' }], stopOnError: true, tabId: 12 }),
       );
       expect(input).toEqual({
         commands: [{ method: 'reload' }],
@@ -38,18 +38,24 @@ describe('batch command', () => {
 
     it('should reject commands without a method', () => {
       expect(() => parseBatchInput('[{"method":"getUrl"},{"params":{}}]')).toThrow(
-        'Invalid batch command at index 1'
+        'Invalid batch command at index 1',
       );
       expect(() => parseBatchInput('[42]')).toThrow('expected an object');
     });
 
     it('should reject params that are not an object', () => {
-      expect(() => parseBatchInput('[{"method":"click","params":["#a"]}]')).toThrow('"params" must be an object');
+      expect(() => parseBatchInput('[{"method":"click","params":["#a"]}]')).toThrow(
+        '"params" must be an object',
+      );
     });
 
     it('should reject options with a wrong type', () => {
-      expect(() => parseBatchInput('{"commands":[],"stopOnError":"yes"}')).toThrow('"stopOnError" must be a boolean');
-      expect(() => parseBatchInput('{"commands":[],"tabId":"3"}')).toThrow('"tabId" must be a number');
+      expect(() => parseBatchInput('{"commands":[],"stopOnError":"yes"}')).toThrow(
+        '"stopOnError" must be a boolean',
+      );
+      expect(() => parseBatchInput('{"commands":[],"tabId":"3"}')).toThrow(
+        '"tabId" must be a number',
+      );
     });
   });
 
@@ -59,7 +65,12 @@ describe('batch command', () => {
         success: false,
         results: [
           { index: 0, method: 'getTitle', success: true, result: { title: 'Example' } },
-          { index: 1, method: 'click', success: false, error: { code: 'ELEMENT_NOT_FOUND', message: 'Not found' } },
+          {
+            index: 1,
+            method: 'click',
+            success: false,
+            error: { code: 'ELEMENT_NOT_FOUND', message: 'Not found' },
+          },
           { index: 2, method: 'getUrl', success: false, skipped: true },
         ],
       });

@@ -70,10 +70,10 @@ Fox Pilot does not use the tab that you look at. The first command opens a tab f
 
 There are two tab modes. Select the default mode in the extension popup (default: `window`):
 
-| Mode | Description |
-|------|-------------|
-| `window` | The agent tab opens in a separate window, without focus. Each session has its own agent window, and the window title starts with "Fox Pilot · <session>". Later agent tabs of the session open in the same window. |
-| `group` | The agent tab opens as a background tab in your current window (never in an agent window), in a tab group named "Fox Pilot · <session>", one group per session. If the tab group API is not available, the tab is not grouped. |
+| Mode     | Description                                                                                                                                                                                                                    |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `window` | The agent tab opens in a separate window, without focus. Each session has its own agent window, and the window title starts with "Fox Pilot · <session>". Later agent tabs of the session open in the same window.             |
+| `group`  | The agent tab opens as a background tab in your current window (never in an agent window), in a tab group named "Fox Pilot · <session>", one group per session. If the tab group API is not available, the tab is not grouped. |
 
 On macOS, Firefox can come to the front when it opens the agent window, even if it was in the background. If Firefox had the focus, Fox Pilot gives the focus back to your window. Use the `group` mode to never open a window.
 
@@ -146,19 +146,19 @@ Before `click`, `dblclick`, `fill`, `type`, `select`, `check`, `uncheck` and `ho
 
 A click sends the full event sequence of a mouse: `pointerdown`, `mousedown`, `pointerup`, `mouseup`, `click`. `fill`, `type` and `select` set the value with the native setter, so React and Vue see the change. `check` and `uncheck` click the label of a hidden checkbox, and fail when the state does not change.
 
-| Error code | Description |
-|------------|-------------|
-| `ELEMENT_NOT_FOUND` | No element matches the selector or the ref |
-| `ELEMENT_DETACHED` | The element of the ref is no longer in the page |
-| `ELEMENT_NOT_VISIBLE` | The element has no size, or is `display: none` or `visibility: hidden` |
-| `ELEMENT_DISABLED` | The element (or the option) is disabled |
-| `ELEMENT_COVERED` | Another element (for example a modal or a cookie banner) gets the click |
-| `NOT_EDITABLE` | `fill` or `type` on an element that does not accept text, or a read-only input |
-| `INVALID_VALUE` | The input does not accept the value (for example text in a number input) |
-| `INVALID_ELEMENT` | Wrong element kind (for example `select` on an input) |
-| `STATE_NOT_CHANGED` | `check` or `uncheck` clicked, but the state did not change |
-| `STALE_REF` | The ref is from a previous page load: take a new snapshot |
-| `PAGE_UNLOADED` | The page unloaded before the response of the action (the action is not run again) |
+| Error code            | Description                                                                       |
+| --------------------- | --------------------------------------------------------------------------------- |
+| `ELEMENT_NOT_FOUND`   | No element matches the selector or the ref                                        |
+| `ELEMENT_DETACHED`    | The element of the ref is no longer in the page                                   |
+| `ELEMENT_NOT_VISIBLE` | The element has no size, or is `display: none` or `visibility: hidden`            |
+| `ELEMENT_DISABLED`    | The element (or the option) is disabled                                           |
+| `ELEMENT_COVERED`     | Another element (for example a modal or a cookie banner) gets the click           |
+| `NOT_EDITABLE`        | `fill` or `type` on an element that does not accept text, or a read-only input    |
+| `INVALID_VALUE`       | The input does not accept the value (for example text in a number input)          |
+| `INVALID_ELEMENT`     | Wrong element kind (for example `select` on an input)                             |
+| `STATE_NOT_CHANGED`   | `check` or `uncheck` clicked, but the state did not change                        |
+| `STALE_REF`           | The ref is from a previous page load: take a new snapshot                         |
+| `PAGE_UNLOADED`       | The page unloaded before the response of the action (the action is not run again) |
 
 The CLI shows the code before the message, for example `✗ ELEMENT_COVERED: Element button#submit is covered by div.cookie-banner`.
 
@@ -333,36 +333,36 @@ fox-pilot security                   # Show the effective security settings
 
 ### Options
 
-| Option | Description |
-|--------|-------------|
-| `--json` | Output results as JSON |
-| `--endpoint <url>` | WebSocket URL of the native host (default: `FOX_PILOT_URL` or `ws://localhost:9222`, see [Agent on another machine](#agent-on-another-machine-tailscale)) |
-| `--token <token>` | Authentication token (default: `FOX_PILOT_TOKEN` or the configuration file; prefer the variable, other users can see command-line arguments) |
-| `--tab-mode <window\|group>` | Where to open the agent tab for this command (default: popup setting) |
-| `--tab-id <id>` | Run the command in this tab, not in the agent tab |
-| `--session <name>` | Session name (default: `FOX_PILOT_SESSION` or `cli`) |
-| `--force` | Skip the actionability checks of an action |
-| `--timeout <ms>` | Time limit of an action (default: 2000), a navigation or a wait (default: 30000) |
-| `--wait-until <event>` | When a navigation returns: `load` (default), `domcontentloaded`, `commit` or `none` |
-| `--container <name>` | Firefox container of the agent tab (see [Containers](#containers)) |
-| `--frame <frameId>` | Run the command in this frame (see `frame`) |
-| `--help` | Show help |
-| `--version` | Show version |
-| `--allowed-domains <list>` | Only allow these domains, comma-separated (see [Security](#security)) |
-| `--content-boundaries` | Wrap page content in boundary markers |
-| `--policy <rules>` | Policy for sensitive actions, for example `evaluate=confirm,upload=deny` |
+| Option                       | Description                                                                                                                                               |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--json`                     | Output results as JSON                                                                                                                                    |
+| `--endpoint <url>`           | WebSocket URL of the native host (default: `FOX_PILOT_URL` or `ws://localhost:9222`, see [Agent on another machine](#agent-on-another-machine-tailscale)) |
+| `--token <token>`            | Authentication token (default: `FOX_PILOT_TOKEN` or the configuration file; prefer the variable, other users can see command-line arguments)              |
+| `--tab-mode <window\|group>` | Where to open the agent tab for this command (default: popup setting)                                                                                     |
+| `--tab-id <id>`              | Run the command in this tab, not in the agent tab                                                                                                         |
+| `--session <name>`           | Session name (default: `FOX_PILOT_SESSION` or `cli`)                                                                                                      |
+| `--force`                    | Skip the actionability checks of an action                                                                                                                |
+| `--timeout <ms>`             | Time limit of an action (default: 2000), a navigation or a wait (default: 30000)                                                                          |
+| `--wait-until <event>`       | When a navigation returns: `load` (default), `domcontentloaded`, `commit` or `none`                                                                       |
+| `--container <name>`         | Firefox container of the agent tab (see [Containers](#containers))                                                                                        |
+| `--frame <frameId>`          | Run the command in this frame (see `frame`)                                                                                                               |
+| `--help`                     | Show help                                                                                                                                                 |
+| `--version`                  | Show version                                                                                                                                              |
+| `--allowed-domains <list>`   | Only allow these domains, comma-separated (see [Security](#security))                                                                                     |
+| `--content-boundaries`       | Wrap page content in boundary markers                                                                                                                     |
+| `--policy <rules>`           | Policy for sensitive actions, for example `evaluate=confirm,upload=deny`                                                                                  |
 
 ### Selectors
 
 The CLI supports multiple selector types:
 
-| Type | Example | Description |
-|------|---------|-------------|
-| Refs | `@e1`, `@e2` | Element refs from `snapshot` (recommended, stable until the page changes) |
-| CSS ID | `#submit-btn` | CSS ID selector |
-| CSS Class | `.form-input` | CSS class selector |
-| CSS Tag | `button` | CSS tag selector |
-| CSS Complex | `form input[type="email"]` | Any CSS selector |
+| Type        | Example                    | Description                                                               |
+| ----------- | -------------------------- | ------------------------------------------------------------------------- |
+| Refs        | `@e1`, `@e2`               | Element refs from `snapshot` (recommended, stable until the page changes) |
+| CSS ID      | `#submit-btn`              | CSS ID selector                                                           |
+| CSS Class   | `.form-input`              | CSS class selector                                                        |
+| CSS Tag     | `button`                   | CSS tag selector                                                          |
+| CSS Complex | `form input[type="email"]` | Any CSS selector                                                          |
 
 **Tip:** Use `fox-pilot snapshot -i -c` to get element refs, then interact using `@e1`, `@e2`, etc. This is the most reliable method for AI agents.
 
@@ -410,27 +410,27 @@ claude mcp add fox-pilot -- fox-pilot mcp --session claude --tab-mode group --co
 
 ### Tools
 
-| Tool | Description |
-|------|-------------|
-| `browser_navigate` | Open a URL in the agent tab |
-| `browser_navigate_back`, `browser_navigate_forward`, `browser_reload` | History and reload |
-| `browser_snapshot` | Accessibility tree with refs (`@e1`, ...) |
-| `browser_click`, `browser_hover` | Click or hover an element |
-| `browser_fill`, `browser_type` | Fill or type into a field |
-| `browser_press_key` | Press a key (`Enter`, `Control+a`, ...) |
-| `browser_select_option` | Select an option of a `<select>` |
-| `browser_set_checked` | Check or uncheck a checkbox or radio |
-| `browser_scroll` | Scroll in a direction or to an element |
-| `browser_get_text`, `browser_get_html`, `browser_get_value`, `browser_get_attribute` | Read the page |
-| `browser_page_info` | URL and title of the page |
-| `browser_query` | Count and describe the elements that match a CSS selector |
-| `browser_element_state` | Check if an element is visible, enabled or checked |
-| `browser_find` | Find an element by role, text, label or placeholder |
-| `browser_screenshot` | PNG screenshot, returned as an image |
-| `browser_evaluate` | Run JavaScript in the page |
-| `browser_wait_for` | Wait for an element, a text or a duration |
-| `browser_tabs`, `browser_tab_new`, `browser_tab_select`, `browser_tab_close` | Tabs and agent tab |
-| `browser_batch` | Run several commands in one round trip |
+| Tool                                                                                 | Description                                               |
+| ------------------------------------------------------------------------------------ | --------------------------------------------------------- |
+| `browser_navigate`                                                                   | Open a URL in the agent tab                               |
+| `browser_navigate_back`, `browser_navigate_forward`, `browser_reload`                | History and reload                                        |
+| `browser_snapshot`                                                                   | Accessibility tree with refs (`@e1`, ...)                 |
+| `browser_click`, `browser_hover`                                                     | Click or hover an element                                 |
+| `browser_fill`, `browser_type`                                                       | Fill or type into a field                                 |
+| `browser_press_key`                                                                  | Press a key (`Enter`, `Control+a`, ...)                   |
+| `browser_select_option`                                                              | Select an option of a `<select>`                          |
+| `browser_set_checked`                                                                | Check or uncheck a checkbox or radio                      |
+| `browser_scroll`                                                                     | Scroll in a direction or to an element                    |
+| `browser_get_text`, `browser_get_html`, `browser_get_value`, `browser_get_attribute` | Read the page                                             |
+| `browser_page_info`                                                                  | URL and title of the page                                 |
+| `browser_query`                                                                      | Count and describe the elements that match a CSS selector |
+| `browser_element_state`                                                              | Check if an element is visible, enabled or checked        |
+| `browser_find`                                                                       | Find an element by role, text, label or placeholder       |
+| `browser_screenshot`                                                                 | PNG screenshot, returned as an image                      |
+| `browser_evaluate`                                                                   | Run JavaScript in the page                                |
+| `browser_wait_for`                                                                   | Wait for an element, a text or a duration                 |
+| `browser_tabs`, `browser_tab_new`, `browser_tab_select`, `browser_tab_close`         | Tabs and agent tab                                        |
+| `browser_batch`                                                                      | Run several commands in one round trip                    |
 
 All page tools accept an optional `tabId`. Without it, they act on the agent tab.
 
@@ -489,9 +489,7 @@ Then limit who can reach the port with a [Tailscale ACL](https://tailscale.com/k
 
 ```json
 {
-  "grants": [
-    { "src": ["alice@example.com"], "dst": ["tag:firefox"], "ip": ["tcp:9222"] }
-  ]
+  "grants": [{ "src": ["alice@example.com"], "dst": ["tag:firefox"], "ip": ["tcp:9222"] }]
 }
 ```
 
@@ -558,11 +556,11 @@ The client library reads `FOX_PILOT_URL` too, or takes the `url` option: `new Fo
 
 The native host is compiled to standalone binaries for each platform:
 
-| Platform | Package |
-|----------|---------|
+| Platform                    | Package                               |
+| --------------------------- | ------------------------------------- |
 | macOS ARM64 (Apple Silicon) | `@fox-pilot/native-host-darwin-arm64` |
-| macOS x64 (Intel) | `@fox-pilot/native-host-darwin-x64` |
-| Linux x64 | `@fox-pilot/native-host-linux-x64` |
+| macOS x64 (Intel)           | `@fox-pilot/native-host-darwin-x64`   |
+| Linux x64                   | `@fox-pilot/native-host-linux-x64`    |
 
 npm automatically installs only the binary for your platform.
 
@@ -574,11 +572,11 @@ npm automatically installs only the binary for your platform.
 
 When the agent uses your real browser profile, you can turn on more controls. They are all off by default. Set them in the extension popup, or for one agent with CLI flags, environment variables or [client options](./packages/client/README.md#security). The flags and variables can only add restrictions to the popup settings.
 
-| Control | CLI flag | Environment variable | Effect |
-|---------|----------|----------------------|--------|
-| Domain allowlist | `--allowed-domains example.com,example.org` | `FOX_PILOT_ALLOWED_DOMAINS` | Commands and navigation outside the allowed domains (subdomains included) fail with `DOMAIN_NOT_ALLOWED`. The extension also cancels top-level requests of session tabs outside these domains, for example links and redirects: the agent tab of each session, a tab that a session uses with `tab <index>`, and the tabs that they open. Your own tabs are not blocked. |
-| Content boundaries | `--content-boundaries` | `FOX_PILOT_CONTENT_BOUNDARIES=1` | Page content from `snapshot`, `get text`, `get html` and `eval` is wrapped in `<<<PAGE_CONTENT nonce=...>>>` and `<<<END_PAGE_CONTENT nonce=...>>>` markers. The nonce is random for each result, so a page cannot fake the end marker. |
-| Action policy | `--policy evaluate=confirm,upload=deny,newDomain=confirm` | `FOX_PILOT_POLICY` | For each sensitive action (`evaluate`, `upload`, `newDomain`): `allow`, `confirm` or `deny`. |
+| Control            | CLI flag                                                  | Environment variable             | Effect                                                                                                                                                                                                                                                                                                                                                                   |
+| ------------------ | --------------------------------------------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Domain allowlist   | `--allowed-domains example.com,example.org`               | `FOX_PILOT_ALLOWED_DOMAINS`      | Commands and navigation outside the allowed domains (subdomains included) fail with `DOMAIN_NOT_ALLOWED`. The extension also cancels top-level requests of session tabs outside these domains, for example links and redirects: the agent tab of each session, a tab that a session uses with `tab <index>`, and the tabs that they open. Your own tabs are not blocked. |
+| Content boundaries | `--content-boundaries`                                    | `FOX_PILOT_CONTENT_BOUNDARIES=1` | Page content from `snapshot`, `get text`, `get html` and `eval` is wrapped in `<<<PAGE_CONTENT nonce=...>>>` and `<<<END_PAGE_CONTENT nonce=...>>>` markers. The nonce is random for each result, so a page cannot fake the end marker.                                                                                                                                  |
+| Action policy      | `--policy evaluate=confirm,upload=deny,newDomain=confirm` | `FOX_PILOT_POLICY`               | For each sensitive action (`evaluate`, `upload`, `newDomain`): `allow`, `confirm` or `deny`.                                                                                                                                                                                                                                                                             |
 
 With `confirm`, the extension shows a notification and a badge on its toolbar button. Open the Fox Pilot popup to allow or deny the action. Without an answer after 20 seconds, the action is denied. `newDomain` applies to navigation to a domain that is not the domain of the current page, not in the popup allowlist, and not approved before in this browser session.
 

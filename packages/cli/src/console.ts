@@ -18,7 +18,10 @@ export function parseLevels(value?: string | boolean): ConsoleLevel[] | undefine
   if (typeof value !== 'string' || value.trim() === '') {
     throw new Error(`Invalid --level. Use one or more of: ${LEVELS.join(', ')}`);
   }
-  const levels = value.split(',').map((item) => item.trim().toLowerCase()).filter(Boolean);
+  const levels = value
+    .split(',')
+    .map((item) => item.trim().toLowerCase())
+    .filter(Boolean);
   for (const level of levels) {
     if (!(LEVELS as readonly string[]).includes(level)) {
       throw new Error(`Invalid --level: ${level}. Use one or more of: ${LEVELS.join(', ')}`);
