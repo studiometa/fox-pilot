@@ -798,6 +798,130 @@ describe('background agent tab', () => {
     });
   });
 
+  describe('console and errors', () => {
+    beforeEach(() => {
+      env = loadBackground();
+    });
+
+    const send = (entries: object[], sender: object = { tab: { id: 1 }, frameId: 0 }) =>
+      env.browser.runtime.onMessage.emit({ type: 'foxPilotConsole', entries }, sender, () => {});
+
+    const log = (level: string, text: string, extra: object = {}) =>
+      ({ kind: 'console', level, text, url: 'https://user.example/', timestamp: 1, ...extra });
+
+    it('buffers console messages per tab, oldest first', async () => {
+      send([log('log', 'first'), log('warn', 'second')]);
+      send([log('error', 'other tab')], { tab: { id: 2 }, frameId: 0 });
+
+      const result = await env.run('getConsole', { tabId: 1 });
+
+      expect(result.tabId).toBe(1);
+      expect(result.dropped).toBe(0);
+      expect(result.messages).toEqual([
+        { level: 'log', text: 'first', url: 'https://user.example/', timestamp: 1, frameId: 0 },
+        { level: 'warn', text: 'second', url: 'https://user.example/', timestamp: 1, frameId: 0 },
+      ]);
+    });
+
+    it('filters console messages by level', async () => {
+      send([log('log', 'a'), log('warn', 'b'), log('error', 'c'), log('debug', 'd')]);
+
+      const one = await env.run('getConsole', { tabId: 1, level: 'error' });
+      expect(one.messages.map((m: { text: string }) => m.text)).toEqual(['c']);
+
+      const list = await env.run('getConsole', { tabId: 1, level: 'warn,error' });
+      expect(list.messages.map((m: { text: string }) => m.text)).toEqual(['b', 'c']);
+
+      const array = await env.run('getConsole', { tabId: 1, level: ['log', 'debug'] });
+      expect(array.messages.map((m: { text: string }) => m.text)).toEqual(['a', 'd']);
+    });
+
+    it('rejects an invalid level', async () => {
+      await expect(env.run('getConsole', { tabId: 1, level: 'verbose' })).rejects.toMatchObject({ code: 'INVALID_LEVEL' });
+    });
+
+    it('clears the console messages after returning them', async () => {
+      send([log('log', 'a')]);
+
+      const first = await env.run('getConsole', { tabId: 1, clear: true });
+      expect(first.messages).toHaveLength(1);
+
+      const second = await env.run('getConsole', { tabId: 1 });
+      expect(second.messages).toEqual([]);
+    });
+
+    it('filters by frame when a frameId is given', async () => {
+      send([log('log', 'main')]);
+      send([log('log', 'iframe')], { tab: { id: 1 }, frameId: 7 });
+
+      const all = await env.run('getConsole', { tabId: 1 });
+      expect(all.messages.map((m: { frameId: number }) => m.frameId)).toEqual([0, 7]);
+
+      const frame = await env.run('getConsole', { tabId: 1, frameId: 7 });
+      expect(frame.messages.map((m: { text: string }) => m.text)).toEqual(['iframe']);
+    });
+
+    it('keeps the last 1000 console messages and counts dropped ones', async () => {
+      send(Array.from({ length: 1005 }, (_, i) => log('log', `m${i}`)));
+
+      const result = await env.run('getConsole', { tabId: 1 });
+      expect(result.messages).toHaveLength(1000);
+      expect(result.messages[0].text).toBe('m5');
+      expect(result.dropped).toBe(5);
+    });
+
+    it('buffers page errors apart from console messages', async () => {
+      send([
+        log('error', 'console error'),
+        { kind: 'error', type: 'uncaught', message: 'TypeError: x is undefined', source: 'https://user.example/app.js', line: 3, column: 7, url: 'https://user.example/', timestamp: 2 },
+        { kind: 'error', type: 'unhandledrejection', message: 'Unhandled promise rejection: Error: nope', url: 'https://user.example/', timestamp: 3 },
+      ]);
+
+      const { errors, dropped } = await env.run('getErrors', { tabId: 1 });
+      expect(dropped).toBe(0);
+      expect(errors).toEqual([
+        { type: 'uncaught', message: 'TypeError: x is undefined', source: 'https://user.example/app.js', line: 3, column: 7, url: 'https://user.example/', timestamp: 2, frameId: 0 },
+        { type: 'unhandledrejection', message: 'Unhandled promise rejection: Error: nope', url: 'https://user.example/', timestamp: 3, frameId: 0 },
+      ]);
+      expect((await env.run('getConsole', { tabId: 1 })).messages).toHaveLength(1);
+    });
+
+    it('clears page errors after returning them', async () => {
+      send([{ kind: 'error', type: 'uncaught', message: 'boom', url: 'https://user.example/', timestamp: 1 }]);
+
+      expect((await env.run('getErrors', { tabId: 1, clear: true })).errors).toHaveLength(1);
+      expect((await env.run('getErrors', { tabId: 1 })).errors).toEqual([]);
+    });
+
+    it('uses the agent tab by default', async () => {
+      await env.run('newTab');
+      const { agentTabId } = await env.run('getConfig');
+      send([log('info', 'agent')], { tab: { id: agentTabId }, frameId: 0 });
+
+      const result = await env.run('getConsole');
+      expect(result.tabId).toBe(agentTabId);
+      expect(result.messages.map((m: { text: string }) => m.text)).toEqual(['agent']);
+    });
+
+    it('ignores messages without a tab and unknown entries', async () => {
+      send([log('log', 'no tab')], {});
+      send([{ kind: 'other' }, log('trace', 'bad level'), null as unknown as object]);
+
+      expect((await env.run('getConsole', { tabId: 1 })).messages).toEqual([]);
+      expect((await env.run('getErrors', { tabId: 1 })).errors).toEqual([]);
+    });
+
+    it('removes the buffers when the tab is closed', async () => {
+      const tab = await env.browser.tabs.create({ url: 'https://second.example', active: false });
+      send([log('log', 'a')], { tab: { id: tab.id }, frameId: 0 });
+
+      await env.browser.tabs.remove(tab.id);
+      env.tabs.set(tab.id, { ...tab });
+
+      expect((await env.run('getConsole', { tabId: tab.id })).messages).toEqual([]);
+    });
+  });
+
   describe('content script results', () => {
     beforeEach(() => {
       env = loadBackground();

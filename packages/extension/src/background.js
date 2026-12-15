@@ -116,6 +116,21 @@ const MAIN_FRAME_ID = 0;
  */
 const selectedFrames = new Map();
 
+// ============================================================================
+// Console State
+// ============================================================================
+
+const CONSOLE_LEVELS = ['log', 'info', 'warn', 'error', 'debug'];
+const MAX_CONSOLE_MESSAGES = 1000;
+const MAX_PAGE_ERRORS = 200;
+
+/**
+ * Console messages and page errors by tab ID, sent by console-hook.js. The
+ * buffers survive navigation and are removed with the tab.
+ * @type {Map<number, { messages: object[], errors: object[], droppedMessages: number, droppedErrors: number }>}
+ */
+const consoleBuffers = new Map();
+
 /**
  * Connect to native messaging host
  */
@@ -209,6 +224,10 @@ async function executeCommand(method, params, sessionId) {
     // Frames
     getFrames,
     selectFrame,
+
+    // Console & Errors
+    getConsole,
+    getErrors,
 
     // Snapshot
     snapshot,
@@ -491,6 +510,128 @@ async function selectFrame({ frameId = MAIN_FRAME_ID, ...target } = {}) {
 
   selectedFrames.set(tab.id, id);
   return { success: true, tabId: tab.id, frameId: id, url: frame.url };
+}
+
+// ============================================================================
+// Console & Error Commands
+// ============================================================================
+
+/**
+ * Get the console messages of the target tab, oldest first.
+ * @param {{ level?: string | string[], clear?: boolean, tabId?: number, tabMode?: string, frameId?: number }} params
+ */
+async function getConsole({ level, clear = false, ...target } = {}) {
+  const tab = await getTargetTab(target);
+  const levels = parseConsoleLevels(level);
+  const buffer = consoleBuffers.get(tab.id);
+  const all = buffer ? buffer.messages : [];
+
+  const messages = all.filter((entry) =>
+    (levels === null || levels.includes(entry.level)) &&
+    matchesFrame(entry, target.frameId)
+  );
+  const dropped = buffer ? buffer.droppedMessages : 0;
+
+  if (clear && buffer) {
+    buffer.messages = [];
+    buffer.droppedMessages = 0;
+  }
+
+  return { tabId: tab.id, messages, dropped };
+}
+
+/**
+ * Get the page errors (uncaught errors and unhandled promise rejections) of
+ * the target tab, oldest first.
+ * @param {{ clear?: boolean, tabId?: number, tabMode?: string, frameId?: number }} params
+ */
+async function getErrors({ clear = false, ...target } = {}) {
+  const tab = await getTargetTab(target);
+  const buffer = consoleBuffers.get(tab.id);
+  const all = buffer ? buffer.errors : [];
+
+  const errors = all.filter((entry) => matchesFrame(entry, target.frameId));
+  const dropped = buffer ? buffer.droppedErrors : 0;
+
+  if (clear && buffer) {
+    buffer.errors = [];
+    buffer.droppedErrors = 0;
+  }
+
+  return { tabId: tab.id, errors, dropped };
+}
+
+/**
+ * Parse the level filter of the console command
+ * @param {string | string[] | undefined} level - One level, a comma-separated list or an array
+ * @returns {string[] | null} Levels, or null for all levels
+ */
+function parseConsoleLevels(level) {
+  if (level === undefined || level === null || level === '') {
+    return null;
+  }
+  const levels = (Array.isArray(level) ? level : String(level).split(','))
+    .map((item) => String(item).trim().toLowerCase())
+    .filter(Boolean);
+  for (const item of levels) {
+    if (!CONSOLE_LEVELS.includes(item)) {
+      throw createError(
+        'INVALID_LEVEL',
+        `Invalid console level: ${item}. Use one of: ${CONSOLE_LEVELS.join(', ')}`
+      );
+    }
+  }
+  return levels;
+}
+
+/**
+ * Check if an entry comes from a frame (all frames when frameId is not set)
+ * @param {{ frameId?: number }} entry
+ * @param {number | undefined | null} frameId
+ * @returns {boolean}
+ */
+function matchesFrame(entry, frameId) {
+  return frameId === undefined || frameId === null || entry.frameId === frameId;
+}
+
+/**
+ * Store entries sent by console-hook.js
+ * @param {object[]} entries
+ * @param {{ tab?: { id: number }, frameId?: number }} sender
+ */
+function recordConsoleEntries(entries, sender) {
+  if (!sender || !sender.tab || typeof sender.tab.id !== 'number' || !Array.isArray(entries)) {
+    return;
+  }
+
+  let buffer = consoleBuffers.get(sender.tab.id);
+  if (!buffer) {
+    buffer = { messages: [], errors: [], droppedMessages: 0, droppedErrors: 0 };
+    consoleBuffers.set(sender.tab.id, buffer);
+  }
+
+  const frameId = typeof sender.frameId === 'number' ? sender.frameId : MAIN_FRAME_ID;
+
+  for (const entry of entries) {
+    if (!entry || typeof entry !== 'object') {
+      continue;
+    }
+    const { kind, ...data } = entry;
+
+    if (kind === 'console' && CONSOLE_LEVELS.includes(data.level)) {
+      buffer.messages.push({ ...data, frameId });
+      if (buffer.messages.length > MAX_CONSOLE_MESSAGES) {
+        buffer.droppedMessages += buffer.messages.length - MAX_CONSOLE_MESSAGES;
+        buffer.messages.splice(0, buffer.messages.length - MAX_CONSOLE_MESSAGES);
+      }
+    } else if (kind === 'error') {
+      buffer.errors.push({ ...data, frameId });
+      if (buffer.errors.length > MAX_PAGE_ERRORS) {
+        buffer.droppedErrors += buffer.errors.length - MAX_PAGE_ERRORS;
+        buffer.errors.splice(0, buffer.errors.length - MAX_PAGE_ERRORS);
+      }
+    }
+  }
 }
 
 // ============================================================================
@@ -1974,6 +2115,7 @@ browser.tabs.onRemoved.addListener((tabId) => {
     }
   }
   selectedFrames.delete(tabId);
+  consoleBuffers.delete(tabId);
 });
 
 // A new document in the main frame removes all its iframes, so the frame
@@ -2058,6 +2200,13 @@ if (browser.tabGroups && browser.tabGroups.onRemoved) {
     }
   });
 }
+
+// Listen for console messages and page errors from console-hook.js
+browser.runtime.onMessage.addListener((message, sender) => {
+  if (message && message.type === 'foxPilotConsole') {
+    recordConsoleEntries(message.entries, sender);
+  }
+});
 
 // Listen for messages from popup
 browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
