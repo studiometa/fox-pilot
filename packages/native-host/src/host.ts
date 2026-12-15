@@ -18,6 +18,8 @@ import {
   parseSessionName,
 } from './sessions.ts';
 import { getRequestTimeout } from './timeout.ts';
+import { isValidToken } from './auth.ts';
+
 
 const PORT = 9222;
 
@@ -283,8 +285,8 @@ async function handleClientMessage(ws: ServerWebSocket<WebSocketData>, message: 
 
   // Authentication
   if (method === 'auth') {
-    const { token, session } = params as { token?: string; session?: unknown };
-    if (token === AUTH_TOKEN) {
+    const { token, session } = params as { token?: unknown; session?: unknown };
+    if (isValidToken(token, AUTH_TOKEN)) {
       let sessionName: string | null;
       try {
         sessionName = parseSessionName(session);
@@ -305,6 +307,7 @@ async function handleClientMessage(ws: ServerWebSocket<WebSocketData>, message: 
       leaveSession(ws);
       ws.data.sessionId = sessionName ?? createAnonymousSessionId();
       sessions.open(ws.data.sessionId);
+
       ws.data.isAuthenticated = true;
       authenticatedClients.add(ws);
       ws.send(
