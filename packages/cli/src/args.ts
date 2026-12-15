@@ -66,6 +66,11 @@ const cliOptions = {
   frame: { type: 'string' as const },
   level: { type: 'string' as const },
   clear: { type: 'boolean' as const },
+
+  // Security options
+  'allowed-domains': { type: 'string' as const },
+  'content-boundaries': { type: 'boolean' as const },
+  policy: { type: 'string' as const },
 };
 
 const TAB_MODES: readonly TabMode[] = ['window', 'group'];
@@ -263,4 +268,34 @@ export function parseLoadState(flags: Flags): LoadState | undefined {
  */
 export function parseSelectorState(flags: Flags): SelectorState | undefined {
   return parseChoice(flags, 'state', SELECTOR_STATES);
+}
+
+// =============================================================================
+// Security Options
+// =============================================================================
+
+/**
+ * Environment variables that the client reads for each security flag
+ */
+const SECURITY_FLAGS = {
+  'allowed-domains': 'FOX_PILOT_ALLOWED_DOMAINS',
+  'content-boundaries': 'FOX_PILOT_CONTENT_BOUNDARIES',
+  policy: 'FOX_PILOT_POLICY',
+} as const;
+
+/**
+ * Copy the security flags to the environment variables that the client
+ * reads. A flag overrides the environment variable.
+ *
+ * @param flags - Parsed flags
+ * @param env - Environment to update (default: process.env)
+ */
+export function applySecurityFlags(flags: Flags, env: Record<string, string | undefined> = process.env): void {
+  for (const [flag, variable] of Object.entries(SECURITY_FLAGS)) {
+    const value = flags[flag];
+    if (value === undefined) {
+      continue;
+    }
+    env[variable] = typeof value === 'boolean' ? (value ? '1' : '0') : value;
+  }
 }

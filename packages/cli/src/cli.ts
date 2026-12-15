@@ -32,7 +32,7 @@ if (nodeVersion < MIN_NODE_VERSION) {
 // Imports
 // =============================================================================
 
-import { parseArgs, parseGlobalOptions } from './args.ts';
+import { parseArgs, parseGlobalOptions, applySecurityFlags } from './args.ts';
 import { commands } from './commands/index.ts';
 import { configureClient, disconnect } from './client.ts';
 import { getDefaultSessionName, resolveSessionName } from './session.ts';
@@ -47,6 +47,7 @@ async function main(): Promise<void> {
   const { args, flags } = parseArgs(argv);
 
   setOutputJson(Boolean(flags.json));
+  applySecurityFlags(flags);
 
   const command = args[0];
   const commandArgs = args.slice(1);

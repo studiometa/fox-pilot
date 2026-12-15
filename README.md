@@ -325,6 +325,12 @@ fox-pilot skills              # Print the agent skill (SKILL.md) of this version
 fox-pilot skills --path       # Print the path of SKILL.md
 ```
 
+#### Security
+
+```bash
+fox-pilot security                   # Show the effective security settings
+```
+
 ### Options
 
 | Option | Description |
@@ -340,6 +346,9 @@ fox-pilot skills --path       # Print the path of SKILL.md
 | `--frame <frameId>` | Run the command in this frame (see `frame`) |
 | `--help` | Show help |
 | `--version` | Show version |
+| `--allowed-domains <list>` | Only allow these domains, comma-separated (see [Security](#security)) |
+| `--content-boundaries` | Wrap page content in boundary markers |
+| `--policy <rules>` | Policy for sensitive actions, for example `evaluate=confirm,upload=deny` |
 
 ### Selectors
 
@@ -493,8 +502,23 @@ npm automatically installs only the binary for your platform.
 ### Security
 
 - WebSocket server listens only on `localhost`
-- Token-based authentication (`FOX_PILOT_TOKEN` env var)
+- Token-based authentication (`FOX_PILOT_TOKEN` env var), compared in constant time
 - Firefox extension permissions limited to necessary APIs
+
+When the agent uses your real browser profile, you can turn on more controls. They are all off by default. Set them in the extension popup, or for one agent with CLI flags, environment variables or [client options](./packages/client/README.md#security). The flags and variables can only add restrictions to the popup settings.
+
+| Control | CLI flag | Environment variable | Effect |
+|---------|----------|----------------------|--------|
+| Domain allowlist | `--allowed-domains example.com,example.org` | `FOX_PILOT_ALLOWED_DOMAINS` | Commands and navigation outside the allowed domains (subdomains included) fail with `DOMAIN_NOT_ALLOWED`. The extension also cancels top-level requests of agent tabs outside these domains, for example links and redirects. Your own tabs are not blocked. |
+| Content boundaries | `--content-boundaries` | `FOX_PILOT_CONTENT_BOUNDARIES=1` | Page content from `snapshot`, `get text`, `get html` and `eval` is wrapped in `<<<PAGE_CONTENT nonce=...>>>` and `<<<END_PAGE_CONTENT nonce=...>>>` markers. The nonce is random for each result, so a page cannot fake the end marker. |
+| Action policy | `--policy evaluate=confirm,upload=deny,newDomain=confirm` | `FOX_PILOT_POLICY` | For each sensitive action (`evaluate`, `upload`, `newDomain`): `allow`, `confirm` or `deny`. |
+
+With `confirm`, the extension shows a notification and a badge on its toolbar button. Open the Fox Pilot popup to allow or deny the action. Without an answer after 20 seconds, the action is denied. `newDomain` applies to navigation to a domain that is not the domain of the current page, not in the popup allowlist, and not approved before in this browser session.
+
+```bash
+fox-pilot open example.com --allowed-domains example.com --policy evaluate=deny
+FOX_PILOT_CONTENT_BOUNDARIES=1 fox-pilot get text main
+```
 
 ## Development
 
