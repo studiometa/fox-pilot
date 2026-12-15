@@ -19,6 +19,8 @@ NAVIGATION:
   back                          Go back
   forward                       Go forward
   reload                        Reload page
+    --wait-until <event>        load (default), domcontentloaded, commit or none
+    --timeout <ms>              Time to wait for the page (default: 30000)
 
 SNAPSHOT:
   snapshot                      Get accessibility tree with refs
@@ -68,9 +70,14 @@ SCREENSHOTS:
 
 WAITING:
   wait <selector>               Wait for element visible
+    --state <state>             visible (default), hidden, attached or detached
   wait <ms>                     Wait for duration
   wait --text "..."             Wait for text to appear
-  wait --url "..."              Wait for URL pattern
+  wait --url "<pattern>"        Wait for URL: glob (**/login), /regex/ or part
+  wait --load [state]           Wait for load (default), domcontentloaded
+                                or networkidle
+  wait --fn "<js>"              Wait until a JavaScript condition is true
+    --timeout <ms>              Time to wait (default: 30000)
 
 SEMANTIC LOCATORS:
   find role <role> [action]     Find by ARIA role
