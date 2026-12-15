@@ -146,6 +146,10 @@ OTHER:
 
 OPTIONS:
   --json                        Output as JSON
+  --endpoint <url>              WebSocket URL of the native host
+                                (default: $FOX_PILOT_URL or ws://localhost:9222)
+  --token <token>               Authentication token (prefer $FOX_PILOT_TOKEN:
+                                other users can see command-line arguments)
   --tab-mode <window|group>     Where to open the agent tab (default: popup setting)
                                   window: separate window without focus
                                   group:  background tab in a "Fox Pilot · <session>" group
@@ -167,6 +171,7 @@ OPTIONS:
 
 ENVIRONMENT:
   FOX_PILOT_TOKEN               Authentication token
+  FOX_PILOT_URL                 Same as --endpoint
   FOX_PILOT_ALLOWED_DOMAINS     Same as --allowed-domains
   FOX_PILOT_CONTENT_BOUNDARIES  Same as --content-boundaries (1 or 0)
   FOX_PILOT_POLICY              Same as --policy

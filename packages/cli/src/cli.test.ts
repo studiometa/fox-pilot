@@ -10,6 +10,7 @@ import {
   parseTimeout,
 } from './args.ts';
 import { formatFrames, parseFrameArg } from './frames.ts';
+import { configureClient, getClientOptions } from './client.ts';
 import { formatConsoleMessages, formatPageErrors, parseLevels } from './console.ts';
 import { formatError, reportAction, setOutputJson } from './output.ts';
 import { DEFAULT_CLI_SESSION, DEFAULT_MCP_SESSION, getDefaultSessionName, resolveSessionName } from './session.ts';
@@ -138,6 +139,45 @@ describe('parseGlobalOptions', () => {
   it('should return no options without global flags', () => {
     const { flags } = parseArgs(['open', 'example.com']);
     expect(parseGlobalOptions(flags)).toEqual({});
+  });
+
+  it('should parse --endpoint and --token', () => {
+    const { args, flags } = parseArgs([
+      'get',
+      'title',
+      '--endpoint',
+      'ws://my-laptop.example-tailnet.ts.net:9222',
+      '--token',
+      'secret',
+    ]);
+    expect(args).toEqual(['get', 'title']);
+    expect(parseGlobalOptions(flags)).toEqual({
+      url: 'ws://my-laptop.example-tailnet.ts.net:9222',
+      token: 'secret',
+    });
+  });
+
+  it('should keep --url for the URL pattern of wait', () => {
+    const { flags } = parseArgs(['wait', '--url', '**/dashboard', '--endpoint=ws://100.64.0.1:9222']);
+    expect(flags.url).toBe('**/dashboard');
+    expect(parseGlobalOptions(flags)).toEqual({ url: 'ws://100.64.0.1:9222' });
+  });
+
+  it('should reject an --endpoint that is not a WebSocket URL', () => {
+    const { flags } = parseArgs(['get', 'title', '--endpoint', 'http://my-laptop:9222']);
+    expect(() => parseGlobalOptions(flags)).toThrow('Invalid --endpoint: http://my-laptop:9222');
+  });
+
+  it('should give --endpoint and --token to the client and the MCP server', () => {
+    const { flags } = parseArgs(['mcp', '--endpoint', 'ws://100.64.0.1:9222', '--token', 'secret']);
+    configureClient({ ...parseGlobalOptions(flags), session: 'mcp' });
+    expect(getClientOptions()).toEqual({ url: 'ws://100.64.0.1:9222', token: 'secret', session: 'mcp' });
+    configureClient({});
+  });
+
+  it('should reject --token without a value', () => {
+    const { flags } = parseArgs(['get', 'title', '--token']);
+    expect(() => parseGlobalOptions(flags)).toThrow('Missing value for --token');
   });
 
   it('should parse --tab-mode window', () => {
