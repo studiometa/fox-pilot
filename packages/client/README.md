@@ -306,6 +306,32 @@ await client.screenshot(options?: ScreenshotOptions): Promise<{ dataUrl: string 
 
 Screenshots use `tabs.captureTab`, so they work when the agent tab is not visible.
 
+### Console & Errors
+
+```typescript
+await client.getConsole(options?: ConsoleOptions): Promise<{ tabId: number; messages: ConsoleMessage[]; dropped: number }>
+await client.getErrors(options?: ErrorsOptions): Promise<{ tabId: number; errors: PageError[]; dropped: number }>
+```
+
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
+| `level` | `ConsoleLevel \| ConsoleLevel[]` | All levels | `getConsole()` only: keep only these levels (`log`, `info`, `warn`, `error`, `debug`) |
+| `clear` | `boolean` | `false` | Clear the buffer after this call |
+| `frameId` | `number` | All frames | Keep only the entries of this frame |
+
+- A `ConsoleMessage` has `level`, `text`, `url` (of the frame), `frameId` and `timestamp`.
+- A `PageError` has `type` (`uncaught` or `unhandledrejection`), `message`, `source`, `line`, `column`, `stack` (when known), `url`, `frameId` and `timestamp`.
+- The extension keeps the last 1000 messages and 200 errors of each tab, also after the tab loads a new page. `dropped` counts the older entries that it removed.
+
+A script of the extension starts in each frame at `document_start` and wraps the console of the page. Messages logged before it starts are missed (for example in tabs that were open before the extension started). Messages from workers are not captured.
+
+```typescript
+await client.navigate('https://example.com');
+await client.click('#submit');
+const { messages } = await client.getConsole({ level: ['warn', 'error'] });
+const { errors } = await client.getErrors({ clear: true });
+```
+
 ### JavaScript Execution
 
 ```typescript
@@ -379,6 +405,7 @@ Common error codes:
 - `CONTAINERS_UNAVAILABLE` - The browser does not support containers
 - `FRAME_NOT_FOUND` - No frame with the given `frameId` in the tab
 - `INVALID_FRAME_ID` - The frame ID is not an integer of 0 or more
+- `INVALID_LEVEL` - The console level is not `log`, `info`, `warn`, `error` or `debug`
 - `CONNECTION_CLOSED` - WebSocket connection lost
 
 ## License

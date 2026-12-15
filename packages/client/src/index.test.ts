@@ -648,6 +648,26 @@ describe('FoxPilotClient', () => {
       expect(sent.params).toEqual({ frameId: 9 });
     });
 
+    it('getConsole() should send getConsole command with level and clear', async () => {
+      const client = await connect();
+      const result = { tabId: 4, messages: [{ level: 'warn', text: 'careful', url: 'https://example.com/', frameId: 0, timestamp: 1 }], dropped: 0 };
+      const promise = client.getConsole({ level: ['warn', 'error'], clear: true });
+      const sent = await lastSent(promise, result);
+      expect(sent.method).toBe('getConsole');
+      expect(sent.params).toEqual({ level: ['warn', 'error'], clear: true });
+      expect(await promise).toEqual(result);
+    });
+
+    it('getErrors() should send getErrors command', async () => {
+      const client = await connect({ tabId: 4 });
+      const result = { tabId: 4, errors: [], dropped: 0 };
+      const promise = client.getErrors();
+      const sent = await lastSent(promise, result);
+      expect(sent.method).toBe('getErrors');
+      expect(sent.params).toEqual({ tabId: 4 });
+      expect(await promise).toEqual(result);
+    });
+
     it('getConfig() should send getConfig command', async () => {
       const client = await connect();
       const config = { tabMode: 'window', defaultTabMode: 'window', agentTabId: 4, agentWindowId: 2, agentGroupId: null };

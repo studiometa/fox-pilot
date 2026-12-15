@@ -326,6 +326,46 @@ export function serializeUrlPattern(pattern: string | RegExp): string {
   return pattern instanceof RegExp ? `/${pattern.source}/${pattern.flags}` : pattern;
 }
 
+export type ConsoleLevel = 'log' | 'info' | 'warn' | 'error' | 'debug';
+
+export const CONSOLE_LEVELS: readonly ConsoleLevel[] = ['log', 'info', 'warn', 'error', 'debug'];
+
+export interface ConsoleOptions extends TabTargetOptions {
+  /** Keep only these levels (default: all levels) */
+  level?: ConsoleLevel | ConsoleLevel[];
+  /** Clear the buffer after this call */
+  clear?: boolean;
+}
+
+export interface ErrorsOptions extends TabTargetOptions {
+  /** Clear the buffer after this call */
+  clear?: boolean;
+}
+
+/** A console message of the page */
+export interface ConsoleMessage {
+  level: ConsoleLevel;
+  text: string;
+  /** URL of the frame that logged the message */
+  url: string;
+  frameId: number;
+  timestamp: number;
+}
+
+/** An uncaught error or an unhandled promise rejection of the page */
+export interface PageError {
+  type: 'uncaught' | 'unhandledrejection';
+  message: string;
+  source?: string;
+  line?: number;
+  column?: number;
+  stack?: string;
+  /** URL of the frame where the error occurred */
+  url: string;
+  frameId: number;
+  timestamp: number;
+}
+
 export interface AgentConfig {
   tabMode: TabMode;
   defaultTabMode: TabMode;
@@ -955,6 +995,27 @@ export class FoxPilotClient {
 
   async screenshot(options: ScreenshotOptions = {}): Promise<{ dataUrl: string }> {
     return this.send('screenshot', options);
+  }
+
+  // ===========================================================================
+  // Console & Errors
+  // ===========================================================================
+
+  /**
+   * Get the console messages of the tab, oldest first. With `frameId`, only
+   * the messages of this frame. `dropped` counts the messages removed
+   * because the buffer was full.
+   */
+  async getConsole(options: ConsoleOptions = {}): Promise<{ tabId: number; messages: ConsoleMessage[]; dropped: number }> {
+    return this.send('getConsole', options);
+  }
+
+  /**
+   * Get the uncaught errors and unhandled promise rejections of the tab,
+   * oldest first.
+   */
+  async getErrors(options: ErrorsOptions = {}): Promise<{ tabId: number; errors: PageError[]; dropped: number }> {
+    return this.send('getErrors', options);
   }
 
   // ===========================================================================
