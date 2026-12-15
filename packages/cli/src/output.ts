@@ -57,3 +57,20 @@ export function formatError(err: unknown): string {
   const code = (err as Error & { code?: unknown }).code;
   return typeof code === 'string' && code ? `${code}: ${err.message}` : err.message;
 }
+
+/**
+ * Report the result of an action: the success message, then the changes
+ * that the action caused (--observe)
+ */
+export function reportAction(message: string, result: { observed?: { text: string } } = {}): void {
+  if (outputJson) {
+    if (result.observed) {
+      output(result);
+    }
+    return;
+  }
+  success(message);
+  if (result.observed) {
+    console.log(result.observed.text);
+  }
+}

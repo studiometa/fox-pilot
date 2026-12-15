@@ -5,7 +5,7 @@
 import { parseActionOptions } from '../args.ts';
 import type { Flags } from '../args.ts';
 import { getClient } from '../client.ts';
-import { output, success, error } from '../output.ts';
+import { output, error, reportAction } from '../output.ts';
 
 export async function find(args: string[], flags: Flags): Promise<void> {
   const locatorType = args[0];
@@ -57,22 +57,19 @@ export async function find(args: string[], flags: Flags): Promise<void> {
 
     switch (action) {
       case 'click':
-        await client.click(result.ref, options);
-        success(`Clicked element ${result.ref}`);
+        reportAction(`Clicked element ${result.ref}`, await client.click(result.ref, options));
         break;
       case 'fill':
         if (!actionArgs[0]) {
           error('fill requires text argument');
         }
-        await client.fill(result.ref, actionArgs.join(' '), options);
-        success(`Filled element ${result.ref}`);
+        reportAction(`Filled element ${result.ref}`, await client.fill(result.ref, actionArgs.join(' '), options));
         break;
       case 'type':
         if (!actionArgs[0]) {
           error('type requires text argument');
         }
-        await client.type(result.ref, actionArgs.join(' '), options);
-        success(`Typed into element ${result.ref}`);
+        reportAction(`Typed into element ${result.ref}`, await client.type(result.ref, actionArgs.join(' '), options));
         break;
       default:
         error(`Unknown action: ${action}`);

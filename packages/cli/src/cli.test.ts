@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   parseActionOptions,
   parseArgs,
@@ -8,7 +8,7 @@ import {
   parseSelectorState,
   parseTimeout,
 } from './args.ts';
-import { formatError } from './output.ts';
+import { formatError, reportAction, setOutputJson } from './output.ts';
 import { DEFAULT_CLI_SESSION, resolveSessionName } from './session.ts';
 
 describe('parseArgs', () => {
@@ -190,6 +190,19 @@ describe('parseActionOptions', () => {
     const { flags } = parseArgs(['click', '@e1', '--timeout', 'soon']);
     expect(() => parseActionOptions(flags)).toThrow('Invalid --timeout: soon');
   });
+
+  it('should parse --observe', () => {
+    expect(parseActionOptions(parseArgs(['click', '@e1', '--observe']).flags)).toEqual({ observe: true });
+  });
+
+  it('should use -i and -c for the --observe snapshot', () => {
+    const { flags } = parseArgs(['click', '@e1', '--observe', '-i']);
+    expect(parseActionOptions(flags)).toEqual({ observe: { interactive: true, compact: false } });
+  });
+
+  it('should parse --delta for snapshot', () => {
+    expect(parseArgs(['snapshot', '-i', '--delta']).flags).toEqual({ interactive: true, delta: true });
+  });
 });
 
 describe('wait and navigation options', () => {
@@ -244,6 +257,31 @@ describe('CLI commands', () => {
 
     it('should handle values that are not errors', () => {
       expect(formatError('oops')).toBe('Unknown error');
+    });
+  });
+
+  describe('action report', () => {
+    it('should print the success message and the observed changes', () => {
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+      try {
+        reportAction('Clicked @e4', { observed: { text: '+ dialog "Cart" [ref=@e12]' } });
+        expect(log.mock.calls).toEqual([['✓ Clicked @e4'], ['+ dialog "Cart" [ref=@e12]']]);
+      } finally {
+        log.mockRestore();
+      }
+    });
+
+    it('should print the result as JSON with --json and --observe', () => {
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+      setOutputJson(true);
+      try {
+        const result = { success: true, observed: { text: '(no changes)' } };
+        reportAction('Clicked @e4', result);
+        expect(log.mock.calls).toEqual([[JSON.stringify(result, null, 2)]]);
+      } finally {
+        setOutputJson(false);
+        log.mockRestore();
+      }
     });
   });
 

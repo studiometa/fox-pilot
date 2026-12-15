@@ -28,6 +28,8 @@ SNAPSHOT:
     -c, --compact               Remove empty structural elements
     -d, --depth <n>             Limit tree depth
     -s, --scope <selector>      Scope to selector
+    --delta                     Show only the changes since the last snapshot
+                                (+ added, - removed, ~ changed)
 
 INTERACTION:
   click <selector>              Click element
@@ -44,6 +46,8 @@ INTERACTION:
   Options of click, dblclick, fill, type, select, check, uncheck and hover:
     --force                     Skip the actionability checks
     --timeout <ms>              Wait for the element to be actionable (default: 2000)
+    --observe                   Show the snapshot changes that the action caused
+                                (also for press; use -i and -c for the snapshot)
 
   Before an action, the element is scrolled into view and must be visible,
   enabled (not for hover) and not covered by another element. Error codes: ELEMENT_NOT_FOUND,
@@ -122,7 +126,9 @@ AGENT TAB:
   If you close it, commands fail with TAB_GONE until open or tab new opens a new one.
 
 SELECTORS:
-  @e1, @e2, ...                 Refs from snapshot (recommended)
+  @e1, @e2, ...                 Refs from snapshot (recommended). An element keeps
+                                its ref until the page changes; an old ref
+                                fails with STALE_REF: take a new snapshot
   #id                           CSS ID selector
   .class                        CSS class selector
   element                       CSS tag selector
