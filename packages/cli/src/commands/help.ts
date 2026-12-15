@@ -33,11 +33,20 @@ INTERACTION:
   fill <selector> <text>        Clear and fill input
   type <selector> <text>        Type into element (append)
   press <key> [selector]        Press key (Enter, Tab, Control+a)
-  select <selector> <value>     Select dropdown option
+  select <selector> <value>     Select dropdown option (value or visible text)
   check <selector>              Check checkbox
   uncheck <selector>            Uncheck checkbox
   hover <selector>              Hover element
   scroll <dir|selector> [px]    Scroll (up/down/left/right or to element)
+
+  Options of click, dblclick, fill, type, select, check, uncheck and hover:
+    --force                     Skip the actionability checks
+    --timeout <ms>              Wait for the element to be actionable (default: 2000)
+
+  Before an action, the element is scrolled into view and must be visible,
+  enabled (not for hover) and not covered by another element. Error codes: ELEMENT_NOT_FOUND,
+  ELEMENT_DETACHED, ELEMENT_NOT_VISIBLE, ELEMENT_DISABLED, ELEMENT_COVERED,
+  NOT_EDITABLE, INVALID_VALUE, INVALID_ELEMENT, STATE_NOT_CHANGED.
 
 GET INFORMATION:
   get text <selector>           Get text content

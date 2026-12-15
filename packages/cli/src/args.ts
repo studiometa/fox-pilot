@@ -5,7 +5,7 @@
  */
 
 import { parseArgs as nodeParseArgs } from 'node:util';
-import type { TabMode } from '@fox-pilot/client';
+import type { ActionOptions, TabMode } from '@fox-pilot/client';
 
 // =============================================================================
 // Types
@@ -39,6 +39,7 @@ const cliOptions = {
   help: { type: 'boolean' as const, short: 'h' },
   version: { type: 'boolean' as const, short: 'v' },
   exact: { type: 'boolean' as const },
+  force: { type: 'boolean' as const },
 
   // String flags
   depth: { type: 'string' as const, short: 'd' },
@@ -47,6 +48,7 @@ const cliOptions = {
   index: { type: 'string' as const },
   text: { type: 'string' as const },
   url: { type: 'string' as const },
+  timeout: { type: 'string' as const },
   'tab-mode': { type: 'string' as const },
   'tab-id': { type: 'string' as const },
   session: { type: 'string' as const },
@@ -108,6 +110,31 @@ export function parseGlobalOptions(flags: Flags): GlobalOptions {
       throw new Error(`Invalid --tab-id: ${String(tabId)}. Use a tab ID from 'fox-pilot tab --json'`);
     }
     options.tabId = id;
+  }
+
+  return options;
+}
+
+/**
+ * Read the options of the actions (--force, --timeout)
+ *
+ * @param flags - Parsed flags
+ * @returns Action options
+ * @throws Error when --timeout is not a number of milliseconds
+ */
+export function parseActionOptions(flags: Flags): ActionOptions {
+  const options: ActionOptions = {};
+
+  if (flags.force) {
+    options.force = true;
+  }
+
+  const timeout = flags.timeout;
+  if (timeout !== undefined) {
+    if (typeof timeout !== 'string' || !/^\d+$/.test(timeout)) {
+      throw new Error(`Invalid --timeout: ${String(timeout)}. Use a number of milliseconds`);
+    }
+    options.timeout = Number(timeout);
   }
 
   return options;

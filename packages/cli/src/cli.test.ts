@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { parseArgs, parseGlobalOptions } from './args.ts';
+import { parseActionOptions, parseArgs, parseGlobalOptions } from './args.ts';
+import { formatError } from './output.ts';
 import { DEFAULT_CLI_SESSION, resolveSessionName } from './session.ts';
 
 describe('parseArgs', () => {
@@ -165,7 +166,40 @@ describe('parseGlobalOptions', () => {
   });
 });
 
+describe('parseActionOptions', () => {
+  it('should return no options without flags', () => {
+    const { flags } = parseArgs(['click', '@e1']);
+    expect(parseActionOptions(flags)).toEqual({});
+  });
+
+  it('should parse --force and --timeout', () => {
+    const { args, flags } = parseArgs(['click', '@e1', '--force', '--timeout', '500']);
+    expect(args).toEqual(['click', '@e1']);
+    expect(parseActionOptions(flags)).toEqual({ force: true, timeout: 500 });
+  });
+
+  it('should reject a --timeout that is not a number', () => {
+    const { flags } = parseArgs(['click', '@e1', '--timeout', 'soon']);
+    expect(() => parseActionOptions(flags)).toThrow('Invalid --timeout: soon');
+  });
+});
+
 describe('CLI commands', () => {
+  describe('error formatting', () => {
+    it('should prefix the message with the error code', () => {
+      const err = Object.assign(new Error('Element button is covered by div.overlay'), { code: 'ELEMENT_COVERED' });
+      expect(formatError(err)).toBe('ELEMENT_COVERED: Element button is covered by div.overlay');
+    });
+
+    it('should keep the message of an error without code', () => {
+      expect(formatError(new Error('Request timeout: click'))).toBe('Request timeout: click');
+    });
+
+    it('should handle values that are not errors', () => {
+      expect(formatError('oops')).toBe('Unknown error');
+    });
+  });
+
   describe('output formatting', () => {
     it('should format success messages correctly', () => {
       // Test the success message format

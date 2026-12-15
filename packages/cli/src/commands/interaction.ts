@@ -2,33 +2,47 @@
  * DOM Interaction Commands
  */
 
+import { parseActionOptions } from '../args.ts';
+import type { Flags } from '../args.ts';
 import { getClient } from '../client.ts';
 import { success, error } from '../output.ts';
 
-export async function click(args: string[]): Promise<void> {
+/**
+ * Read --force and --timeout, and exit with an error when they are not valid
+ */
+function actionOptions(flags: Flags = {}) {
+  try {
+    return parseActionOptions(flags);
+  } catch (err) {
+    error(err instanceof Error ? err.message : 'Invalid options');
+  }
+}
+
+export async function click(args: string[], flags?: Flags): Promise<void> {
   const selector = args[0];
   if (!selector) {
     error('Usage: fox-pilot click <selector>');
   }
 
   const client = await getClient();
-  await client.click(selector);
+  await client.click(selector, actionOptions(flags));
   success(`Clicked ${selector}`);
 }
 
-export async function dblclick(args: string[]): Promise<void> {
+export async function dblclick(args: string[], flags?: Flags): Promise<void> {
   const selector = args[0];
   if (!selector) {
     error('Usage: fox-pilot dblclick <selector>');
   }
 
   const client = await getClient();
-  await client.click(selector);
-  await client.click(selector);
+  const options = actionOptions(flags);
+  await client.click(selector, options);
+  await client.click(selector, options);
   success(`Double-clicked ${selector}`);
 }
 
-export async function type(args: string[]): Promise<void> {
+export async function type(args: string[], flags?: Flags): Promise<void> {
   const selector = args[0];
   const text = args.slice(1).join(' ');
   if (!selector || !text) {
@@ -36,11 +50,11 @@ export async function type(args: string[]): Promise<void> {
   }
 
   const client = await getClient();
-  await client.type(selector, text);
+  await client.type(selector, text, actionOptions(flags));
   success(`Typed into ${selector}`);
 }
 
-export async function fill(args: string[]): Promise<void> {
+export async function fill(args: string[], flags?: Flags): Promise<void> {
   const selector = args[0];
   const text = args.slice(1).join(' ');
   if (!selector || text === undefined) {
@@ -48,7 +62,7 @@ export async function fill(args: string[]): Promise<void> {
   }
 
   const client = await getClient();
-  await client.fill(selector, text);
+  await client.fill(selector, text, actionOptions(flags));
   success(`Filled ${selector}`);
 }
 
@@ -64,7 +78,7 @@ export async function press(args: string[]): Promise<void> {
   success(`Pressed ${key}`);
 }
 
-export async function select(args: string[]): Promise<void> {
+export async function select(args: string[], flags?: Flags): Promise<void> {
   const selector = args[0];
   const value = args[1];
   if (!selector || !value) {
@@ -72,40 +86,40 @@ export async function select(args: string[]): Promise<void> {
   }
 
   const client = await getClient();
-  const result = await client.select(selector, value);
+  const result = await client.select(selector, value, actionOptions(flags));
   success(`Selected "${result.selectedText}" in ${selector}`);
 }
 
-export async function check(args: string[]): Promise<void> {
+export async function check(args: string[], flags?: Flags): Promise<void> {
   const selector = args[0];
   if (!selector) {
     error('Usage: fox-pilot check <selector>');
   }
 
   const client = await getClient();
-  await client.check(selector);
+  await client.check(selector, actionOptions(flags));
   success(`Checked ${selector}`);
 }
 
-export async function uncheck(args: string[]): Promise<void> {
+export async function uncheck(args: string[], flags?: Flags): Promise<void> {
   const selector = args[0];
   if (!selector) {
     error('Usage: fox-pilot uncheck <selector>');
   }
 
   const client = await getClient();
-  await client.uncheck(selector);
+  await client.uncheck(selector, actionOptions(flags));
   success(`Unchecked ${selector}`);
 }
 
-export async function hover(args: string[]): Promise<void> {
+export async function hover(args: string[], flags?: Flags): Promise<void> {
   const selector = args[0];
   if (!selector) {
     error('Usage: fox-pilot hover <selector>');
   }
 
   const client = await getClient();
-  await client.hover(selector);
+  await client.hover(selector, actionOptions(flags));
   success(`Hovered ${selector}`);
 }
 

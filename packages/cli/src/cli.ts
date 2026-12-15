@@ -36,7 +36,7 @@ import { parseArgs, parseGlobalOptions } from './args.ts';
 import { commands } from './commands/index.ts';
 import { configureClient, disconnect } from './client.ts';
 import { resolveSessionName } from './session.ts';
-import { setOutputJson, error } from './output.ts';
+import { setOutputJson, error, formatError } from './output.ts';
 
 // =============================================================================
 // Main
@@ -75,8 +75,7 @@ async function main(): Promise<void> {
   try {
     await handler(commandArgs, flags);
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Unknown error';
-    error(message);
+    error(formatError(err));
   } finally {
     disconnect();
     process.exit(0);
