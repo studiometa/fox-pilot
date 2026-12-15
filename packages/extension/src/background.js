@@ -602,7 +602,7 @@ function matchesFrame(entry, frameId) {
  * Remove the console buffers of the tabs that no longer belong to a session
  */
 function dropUnownedConsoleBuffers() {
-  for (const tabId of [...consoleBuffers.keys()]) {
+  for (const tabId of consoleBuffers.keys()) {
     if (!isSessionTab(tabId)) {
       consoleBuffers.delete(tabId);
     }

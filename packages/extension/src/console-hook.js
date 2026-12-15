@@ -122,7 +122,7 @@
     const entries = queue;
     queue = [];
     try {
-      browser.runtime.sendMessage({ type: 'foxPilotConsole', entries }).catch(() => {});
+      browser.runtime.sendMessage({ type: 'foxPilotConsole', entries }).catch(() => null);
     } catch {
       // The extension context is gone (extension reloaded), drop the entries
     }

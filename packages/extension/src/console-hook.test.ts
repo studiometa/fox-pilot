@@ -31,7 +31,7 @@ function loadHook() {
 
   const browser = {
     runtime: {
-      sendMessage: vi.fn(async () => {}),
+      sendMessage: vi.fn(async () => null),
     },
   };
 
@@ -108,7 +108,9 @@ describe('console hook', () => {
     const cyclic: Record<string, unknown> = {};
     cyclic.self = cyclic;
 
-    hook.pageConsole.log!(err, { nodeName: 'DIV', nodeType: 1, id: 'app' }, function named() {}, null, undefined, cyclic);
+    hook.pageConsole.log!(err, { nodeName: 'DIV', nodeType: 1, id: 'app' }, function named() {
+      return null;
+    }, null, undefined, cyclic);
     hook.flush();
 
     expect(hook.sentEntries()[0].text).toBe('TypeError: bad value <div#app> [Function named] null undefined [object Object]');
