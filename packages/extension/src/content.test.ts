@@ -336,6 +336,8 @@ class FakeLabel extends FakeElement {
   get control(): FakeElement | null {
     const htmlFor = this.getAttribute('for');
     if (htmlFor) {
+      // Like the content script: an id can hold characters that a CSS selector does not accept.
+      // oxlint-disable-next-line unicorn/prefer-query-selector
       return this.doc.getElementById(htmlFor);
     }
     const find = (el: FakeElement): FakeElement | null => {
@@ -418,7 +420,7 @@ class FakeDocument {
   }
 
   createRange() {
-    return { selectNodeContents: () => {}, collapse: () => {} };
+    return { selectNodeContents: () => null, collapse: () => null };
   }
 
   /** Events of some types, in order */
@@ -465,7 +467,7 @@ function loadContent() {
         onMessage: { addListener: (fn: typeof listener) => (listener = fn) },
       },
     },
-    console: { log: () => {}, warn: () => {}, error: () => {} },
+    console: { log: () => null, warn: () => null, error: () => null },
     setTimeout,
     Event: FakeEvent,
     MouseEvent: FakeMouseEvent,
