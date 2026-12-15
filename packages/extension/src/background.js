@@ -403,7 +403,7 @@ async function executeInContentScript(action, params) {
   try {
     const response = await browser.tabs.sendMessage(tab.id, { action, params });
     return response;
-  } catch (error) {
+  } catch {
     // Content script might not be loaded, try injecting it
     await browser.tabs.executeScript(tab.id, { file: 'content.js' });
     return browser.tabs.sendMessage(tab.id, { action, params });
