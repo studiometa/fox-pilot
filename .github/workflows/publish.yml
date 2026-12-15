@@ -1,22 +1,43 @@
-name: Publish
+name: Release
 
+# Each merge into main releases what its fragments describe. A manual run
+# (`gh workflow run publish.yml -f version=minor`) forces a bump.
+# npm trusted publishing is bound to this file name: keep the publish job here,
+# and do not call it from another workflow.
 on:
   push:
-    tags:
-      - '*.*.*'
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version: `auto` follows the fragments; `patch`, `minor` or `major` forces that bump'
+        type: choice
+        options: [auto, patch, minor, major]
+        default: auto
+
+# One release at a time. GitHub keeps only the newest pending run: it
+# releases everything that main has at that point.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
 
 jobs:
   test:
+    name: Test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
+          cache: npm
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci
 
       - name: Type check
         run: npm run typecheck
@@ -27,8 +48,38 @@ jobs:
       - name: Test
         run: npm run test
 
-  build:
+  # Folds the fragments, bumps the root and every workspace package (the
+  # postversion script syncs the native host packages and the extension
+  # manifest), commits `Release <version>`, tags (no `v` prefix), pushes and
+  # creates the GitHub release.
+  release:
+    name: Release
     needs: test
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+      pull-requests: read
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+      dist-tag: ${{ steps.release.outputs.dist-tag }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Release
+        id: release
+        uses: weareikko/changelog@fce59bfe7b620305dfcc222f1b150dda9c3cc157 # 0.1.3
+        with:
+          command: release
+          version: ${{ inputs.version || 'auto' }}
+          # The CHANGELOG.md headings keep their `v` prefix: `## v1.2.0 - <date>`.
+          heading-prefix: v
+
+  # The native host binary of each platform, from the release tag.
+  build:
+    name: Build native host (${{ matrix.target }})
+    needs: release
+    if: needs.release.outputs.version != ''
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
@@ -40,7 +91,9 @@ jobs:
           - os: macos-15-intel
             target: darwin-x64
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: refs/tags/${{ needs.release.outputs.version }}
 
       - uses: oven-sh/setup-bun@v2
         with:
@@ -52,86 +105,67 @@ jobs:
           bun build packages/native-host/src/host.ts --compile --outfile packages/native-host-${{ matrix.target }}/bin/fox-pilot-host
 
       - name: Upload binary artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: native-host-${{ matrix.target }}
           path: packages/native-host-${{ matrix.target }}/bin/fox-pilot-host
 
+  # "Re-run failed jobs" on this job publishes what a failed run left: the
+  # publish step skips a version that npm already has.
   publish:
-    needs: build
+    name: Publish to npm
+    needs: [release, build]
+    if: needs.release.outputs.version != ''
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: refs/tags/${{ needs.release.outputs.version }}
 
-      - uses: actions/setup-node@v4
+      # Node.js 24 brings the npm version that trusted publishing needs.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
+          cache: npm
           registry-url: https://registry.npmjs.org/
 
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
-
       - name: Download all binary artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           path: artifacts
 
       - name: Place binaries in packages
         run: |
-          mkdir -p packages/native-host-darwin-arm64/bin
-          mkdir -p packages/native-host-darwin-x64/bin
-          mkdir -p packages/native-host-linux-x64/bin
-          cp artifacts/native-host-darwin-arm64/fox-pilot-host packages/native-host-darwin-arm64/bin/
-          cp artifacts/native-host-darwin-x64/fox-pilot-host packages/native-host-darwin-x64/bin/
-          cp artifacts/native-host-linux-x64/fox-pilot-host packages/native-host-linux-x64/bin/
+          for target in darwin-arm64 darwin-x64 linux-x64; do
+            mkdir -p packages/native-host-$target/bin
+            cp artifacts/native-host-$target/fox-pilot-host packages/native-host-$target/bin/
+          done
           chmod +x packages/native-host-*/bin/fox-pilot-host
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci
 
       - name: Build client and CLI
         run: npm run build
 
-      - name: Determine npm tag
+      # Trusted publishing (OIDC): no npm token. A prerelease goes to `next`.
+      # `npm publish` (not JS-DevTools/npm-publish, which ignores scripts): the
+      # prepublishOnly script of the CLI replaces its `file:` dependencies with
+      # versions. Platform packages first, then the packages that depend on them.
+      - name: Publish to npm
+        env:
+          VERSION: ${{ needs.release.outputs.version }}
+          DIST_TAG: ${{ needs.release.outputs.dist-tag }}
         run: |
-          NPM_TAG='latest'
-          IS_PRERELEASE=false
-
-          if [[ $GITHUB_REF_NAME =~ 'alpha' || $GITHUB_REF_NAME =~ 'beta' || $GITHUB_REF_NAME =~ 'rc' ]]; then
-            NPM_TAG='next'
-            IS_PRERELEASE=true
-          fi
-
-          echo "NPM_TAG=$NPM_TAG" >> $GITHUB_ENV
-          echo "IS_PRERELEASE=$IS_PRERELEASE" >> $GITHUB_ENV
-
-      - name: Publish platform packages to npm
-        run: |
-          for pkg in native-host-darwin-arm64 native-host-darwin-x64 native-host-linux-x64; do
-            echo "Publishing @fox-pilot/$pkg..."
-            cd packages/$pkg
-            npm publish --provenance --access public --tag ${{ env.NPM_TAG }}
-            cd ../..
+          for pkg in native-host-darwin-arm64 native-host-darwin-x64 native-host-linux-x64 client native-host cli; do
+            name="$(node -p "require('./packages/$pkg/package.json').name")"
+            if [[ -n "$(npm view "$name@$VERSION" version 2>/dev/null)" ]]; then
+              echo "$name@$VERSION is already on npm: skipped."
+              continue
+            fi
+            echo "Publishing $name@$VERSION..."
+            (cd "packages/$pkg" && npm publish --provenance --access public --tag "$DIST_TAG")
           done
-
-      - name: Publish main packages to npm
-        run: |
-          for pkg in client native-host cli; do
-            echo "Publishing @fox-pilot/$pkg..."
-            cd packages/$pkg
-            npm publish --provenance --access public --tag ${{ env.NPM_TAG }}
-            cd ../..
-          done
-
-      - name: Create GitHub Release
-        uses: ncipollo/release-action@v1
-        with:
-          tag: ${{ github.ref }}
-          name: v${{ github.ref_name }}
-          body: Please refer to [CHANGELOG.md](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/CHANGELOG.md) for details.
-          draft: false
-          prerelease: ${{ env.IS_PRERELEASE }}
