@@ -131,6 +131,7 @@ await client.getContainers(): Promise<Container[]>
 ```typescript
 await client.connect(): Promise<void>
 client.disconnect(): void
+client.isConnected(): boolean   // true while the WebSocket connection is open
 ```
 
 ### Navigation

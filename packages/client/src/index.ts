@@ -673,6 +673,13 @@ export class FoxPilotClient {
   }
 
   /**
+   * Check that the WebSocket connection is open
+   */
+  isConnected(): boolean {
+    return this.ws !== null && this.ws.readyState === WebSocket.OPEN;
+  }
+
+  /**
    * Disconnect from server
    */
   disconnect(): void {
