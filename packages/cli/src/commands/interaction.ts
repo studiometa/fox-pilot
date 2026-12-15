@@ -5,7 +5,7 @@
 import { parseActionOptions } from '../args.ts';
 import type { Flags } from '../args.ts';
 import { getClient } from '../client.ts';
-import { success, error } from '../output.ts';
+import { success, error, reportAction } from '../output.ts';
 
 /**
  * Read --force and --timeout, and exit with an error when they are not valid
@@ -25,8 +25,8 @@ export async function click(args: string[], flags?: Flags): Promise<void> {
   }
 
   const client = await getClient();
-  await client.click(selector, actionOptions(flags));
-  success(`Clicked ${selector}`);
+  const result = await client.click(selector, actionOptions(flags));
+  reportAction(`Clicked ${selector}`, result);
 }
 
 export async function dblclick(args: string[], flags?: Flags): Promise<void> {
@@ -37,9 +37,9 @@ export async function dblclick(args: string[], flags?: Flags): Promise<void> {
 
   const client = await getClient();
   const options = actionOptions(flags);
-  await client.click(selector, options);
-  await client.click(selector, options);
-  success(`Double-clicked ${selector}`);
+  await client.click(selector, { ...options, observe: undefined });
+  const result = await client.click(selector, options);
+  reportAction(`Double-clicked ${selector}`, result);
 }
 
 export async function type(args: string[], flags?: Flags): Promise<void> {
@@ -50,8 +50,8 @@ export async function type(args: string[], flags?: Flags): Promise<void> {
   }
 
   const client = await getClient();
-  await client.type(selector, text, actionOptions(flags));
-  success(`Typed into ${selector}`);
+  const result = await client.type(selector, text, actionOptions(flags));
+  reportAction(`Typed into ${selector}`, result);
 }
 
 export async function fill(args: string[], flags?: Flags): Promise<void> {
@@ -62,20 +62,21 @@ export async function fill(args: string[], flags?: Flags): Promise<void> {
   }
 
   const client = await getClient();
-  await client.fill(selector, text, actionOptions(flags));
-  success(`Filled ${selector}`);
+  const result = await client.fill(selector, text, actionOptions(flags));
+  reportAction(`Filled ${selector}`, result);
 }
 
-export async function press(args: string[]): Promise<void> {
+export async function press(args: string[], flags?: Flags): Promise<void> {
   const key = args[0];
   const selector = args[1] || null;
   if (!key) {
     error('Usage: fox-pilot press <key> [selector]');
   }
 
+  const { observe } = actionOptions(flags);
   const client = await getClient();
-  await client.press(key, selector);
-  success(`Pressed ${key}`);
+  const result = await client.press(key, selector, { observe });
+  reportAction(`Pressed ${key}`, result);
 }
 
 export async function select(args: string[], flags?: Flags): Promise<void> {
@@ -87,7 +88,7 @@ export async function select(args: string[], flags?: Flags): Promise<void> {
 
   const client = await getClient();
   const result = await client.select(selector, value, actionOptions(flags));
-  success(`Selected "${result.selectedText}" in ${selector}`);
+  reportAction(`Selected "${result.selectedText}" in ${selector}`, result);
 }
 
 export async function check(args: string[], flags?: Flags): Promise<void> {
@@ -97,8 +98,8 @@ export async function check(args: string[], flags?: Flags): Promise<void> {
   }
 
   const client = await getClient();
-  await client.check(selector, actionOptions(flags));
-  success(`Checked ${selector}`);
+  const result = await client.check(selector, actionOptions(flags));
+  reportAction(`Checked ${selector}`, result);
 }
 
 export async function uncheck(args: string[], flags?: Flags): Promise<void> {
@@ -108,8 +109,8 @@ export async function uncheck(args: string[], flags?: Flags): Promise<void> {
   }
 
   const client = await getClient();
-  await client.uncheck(selector, actionOptions(flags));
-  success(`Unchecked ${selector}`);
+  const result = await client.uncheck(selector, actionOptions(flags));
+  reportAction(`Unchecked ${selector}`, result);
 }
 
 export async function hover(args: string[], flags?: Flags): Promise<void> {
@@ -119,8 +120,8 @@ export async function hover(args: string[], flags?: Flags): Promise<void> {
   }
 
   const client = await getClient();
-  await client.hover(selector, actionOptions(flags));
-  success(`Hovered ${selector}`);
+  const result = await client.hover(selector, actionOptions(flags));
+  reportAction(`Hovered ${selector}`, result);
 }
 
 export async function scroll(args: string[]): Promise<void> {

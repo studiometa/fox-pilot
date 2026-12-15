@@ -40,6 +40,8 @@ const cliOptions = {
   version: { type: 'boolean' as const, short: 'v' },
   exact: { type: 'boolean' as const },
   force: { type: 'boolean' as const },
+  observe: { type: 'boolean' as const },
+  delta: { type: 'boolean' as const },
 
   // String flags
   depth: { type: 'string' as const, short: 'd' },
@@ -123,7 +125,7 @@ export function parseGlobalOptions(flags: Flags): GlobalOptions {
 }
 
 /**
- * Read the options of the actions (--force, --timeout)
+ * Read the options of the actions (--force, --timeout, --observe)
  *
  * @param flags - Parsed flags
  * @returns Action options
@@ -134,6 +136,13 @@ export function parseActionOptions(flags: Flags): ActionOptions {
 
   if (flags.force) {
     options.force = true;
+  }
+
+  if (flags.observe) {
+    // --observe uses the snapshot options -i and -c
+    options.observe = flags.interactive || flags.compact
+      ? { interactive: Boolean(flags.interactive), compact: Boolean(flags.compact) }
+      : true;
   }
 
   const timeout = parseTimeout(flags);
