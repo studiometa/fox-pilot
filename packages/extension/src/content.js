@@ -257,6 +257,8 @@
     if (labelledBy) {
       const labels = labelledBy
         .split(' ')
+        // An id can hold characters that a CSS selector does not accept.
+        // oxlint-disable-next-line unicorn/prefer-query-selector
         .map((id) => document.getElementById(id)?.textContent?.trim())
         .filter(Boolean);
       if (labels.length) {
@@ -940,6 +942,8 @@
       if (labelEl.textContent.toLowerCase().includes(label.toLowerCase())) {
         let target;
         if (labelEl.htmlFor) {
+          // An id can hold characters that a CSS selector does not accept.
+          // oxlint-disable-next-line unicorn/prefer-query-selector
           target = document.getElementById(labelEl.htmlFor);
         } else {
           target = labelEl.querySelector('input, select, textarea');
@@ -1106,6 +1110,8 @@
       const element = await findElement(selector);
       return { text: element.textContent };
     }
+    // The rendered text: innerText leaves out hidden elements, scripts and styles.
+    // oxlint-disable-next-line unicorn/prefer-dom-node-text-content
     return { text: document.body.innerText };
   }
 
