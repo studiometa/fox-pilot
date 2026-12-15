@@ -128,7 +128,130 @@ export function isContainerOption(value: unknown): value is ContainerOption {
   return typeof value === 'string' && value.trim() !== '';
 }
 
-export interface ClientOptions {
+/**
+ * Sensitive actions that the action policy controls
+ */
+export type PolicyAction = 'evaluate' | 'upload' | 'newDomain';
+
+/**
+ * What the extension does for a sensitive action:
+ * - `allow`: run it
+ * - `confirm`: ask the user (popup and notification), deny after a timeout
+ * - `deny`: fail with `ACTION_DENIED`
+ */
+export type PolicyDecision = 'allow' | 'confirm' | 'deny';
+
+export type ActionPolicy = Partial<Record<PolicyAction, PolicyDecision>>;
+
+export const POLICY_ACTIONS: readonly PolicyAction[] = ['evaluate', 'upload', 'newDomain'];
+export const POLICY_DECISIONS: readonly PolicyDecision[] = ['allow', 'confirm', 'deny'];
+
+/**
+ * Security options of a session. They are sent with each command. They can
+ * only add restrictions to the settings of the extension popup.
+ */
+export interface SecurityOptions {
+  /**
+   * Domains that the agent can use (subdomains included). Navigation and
+   * commands outside these domains fail with `DOMAIN_NOT_ALLOWED`.
+   */
+  allowedDomains?: string[];
+  /**
+   * Wrap page-derived content (snapshot text, getText, getHTML, evaluate
+   * results) in boundary markers with a random nonce.
+   */
+  contentBoundaries?: boolean;
+  /**
+   * Policy for sensitive actions
+   */
+  policy?: ActionPolicy;
+}
+
+/**
+ * Effective security settings: the popup settings merged with the options
+ * of the session
+ */
+export interface SecurityConfig {
+  /** A domain must match each list. No list: all domains. */
+  allowedDomains: string[][];
+  contentBoundaries: boolean;
+  policy: Record<PolicyAction, PolicyDecision>;
+  /** Time in ms for the user to confirm an action */
+  confirmationTimeout: number;
+}
+
+/**
+ * Parse a list of domains separated by commas, spaces or new lines
+ */
+export function parseDomainList(value: string): string[] {
+  return value
+    .split(/[\s,]+/)
+    .map((domain) => domain.trim())
+    .filter(Boolean);
+}
+
+/**
+ * Parse a policy string such as `evaluate=deny,upload=confirm`
+ */
+export function parsePolicy(value: string): ActionPolicy {
+  const policy: ActionPolicy = {};
+  for (const entry of value.split(',').map((part) => part.trim()).filter(Boolean)) {
+    const [action, decision] = entry.split('=').map((part) => part.trim());
+    if (!action || !(POLICY_ACTIONS as readonly string[]).includes(action)) {
+      throw new Error(`Invalid policy action: ${String(action)}. Use one of: ${POLICY_ACTIONS.join(', ')}`);
+    }
+    if (!decision || !(POLICY_DECISIONS as readonly string[]).includes(decision)) {
+      throw new Error(
+        `Invalid policy for ${action}: ${String(decision)}. Use one of: ${POLICY_DECISIONS.join(', ')}`
+      );
+    }
+    policy[action as PolicyAction] = decision as PolicyDecision;
+  }
+  return policy;
+}
+
+/**
+ * Validate a policy object
+ */
+function validatePolicy(policy: ActionPolicy): ActionPolicy {
+  for (const [action, decision] of Object.entries(policy)) {
+    if (decision === undefined) {
+      continue;
+    }
+    if (!(POLICY_ACTIONS as readonly string[]).includes(action)) {
+      throw new Error(`Invalid policy action: ${action}. Use one of: ${POLICY_ACTIONS.join(', ')}`);
+    }
+    if (!(POLICY_DECISIONS as readonly string[]).includes(decision)) {
+      throw new Error(
+        `Invalid policy for ${action}: ${String(decision)}. Use one of: ${POLICY_DECISIONS.join(', ')}`
+      );
+    }
+  }
+  return policy;
+}
+
+/**
+ * Read the security options from the environment:
+ * - `FOX_PILOT_ALLOWED_DOMAINS`: `example.com,example.org`
+ * - `FOX_PILOT_CONTENT_BOUNDARIES`: `1` or `true`
+ * - `FOX_PILOT_POLICY`: `evaluate=deny,upload=confirm,newDomain=confirm`
+ */
+export function getSecurityOptionsFromEnv(env: Record<string, string | undefined> = process.env): SecurityOptions {
+  const options: SecurityOptions = {};
+  if (env.FOX_PILOT_ALLOWED_DOMAINS) {
+    options.allowedDomains = parseDomainList(env.FOX_PILOT_ALLOWED_DOMAINS);
+  }
+  if (env.FOX_PILOT_CONTENT_BOUNDARIES) {
+    options.contentBoundaries = ['1', 'true', 'yes', 'on'].includes(env.FOX_PILOT_CONTENT_BOUNDARIES.toLowerCase());
+  }
+  if (env.FOX_PILOT_POLICY) {
+    options.policy = parsePolicy(env.FOX_PILOT_POLICY);
+  }
+  return options;
+}
+
+export interface ClientOptions extends SecurityOptions {
+
   url?: string;
   token?: string;
   /**
@@ -435,6 +558,8 @@ export interface SnapshotResult {
   delta?: SnapshotDelta | null;
   /** Frame of the snapshot (0: main frame) */
   frameId?: number;
+  /** With content boundaries: the nonce of the markers around `text` */
+  contentNonce?: string;
 }
 
 /**
@@ -565,6 +690,7 @@ export class FoxPilotClient {
   private session: string | null = null;
   private container: ContainerOption | undefined;
   private frameId: number | undefined;
+  private security: SecurityOptions;
   private ws: WebSocket | null = null;
   private requestId = 0;
   private pendingRequests = new Map<string, PendingRequest>();
@@ -593,6 +719,21 @@ export class FoxPilotClient {
     if (options.container !== undefined) {
       this.setContainer(options.container);
     }
+
+    // Security options: explicit option > env var
+    const envSecurity = getSecurityOptionsFromEnv();
+    this.security = {
+      allowedDomains: options.allowedDomains ?? envSecurity.allowedDomains,
+      contentBoundaries: options.contentBoundaries ?? envSecurity.contentBoundaries,
+      policy: validatePolicy(options.policy ?? envSecurity.policy ?? {}),
+    };
+  }
+
+  /**
+   * Get the security options of this session
+   */
+  getSecurityOptions(): SecurityOptions {
+    return { ...this.security };
   }
 
   /**
@@ -601,6 +742,7 @@ export class FoxPilotClient {
    */
   getSession(): string | null {
     return this.session;
+
   }
 
   /**
@@ -741,7 +883,8 @@ export class FoxPilotClient {
     if (method === 'auth') {
       return params;
     }
-    const defaults: { tabMode?: TabMode; tabId?: number; container?: ContainerOption; frameId?: number } = {};
+    const defaults: { tabMode?: TabMode; tabId?: number; container?: ContainerOption; frameId?: number } & SecurityOptions = {};
+
     if (this.tabMode !== undefined) {
       defaults.tabMode = this.tabMode;
     }
@@ -753,6 +896,16 @@ export class FoxPilotClient {
     }
     if (this.frameId !== undefined) {
       defaults.frameId = this.frameId;
+    }
+    const { allowedDomains, contentBoundaries, policy } = this.security;
+    if (allowedDomains && allowedDomains.length > 0) {
+      defaults.allowedDomains = allowedDomains;
+    }
+    if (contentBoundaries) {
+      defaults.contentBoundaries = true;
+    }
+    if (policy && Object.keys(policy).length > 0) {
+      defaults.policy = policy;
     }
     const result: Record<string, unknown> = { ...defaults };
     for (const [key, value] of Object.entries(params)) {
@@ -910,6 +1063,14 @@ export class FoxPilotClient {
     return this.send('selectFrame', { ...options, frameId });
   }
 
+  /**
+   * Get the effective security settings: the popup settings merged with the
+   * security options of this session
+   */
+  async getSecurityConfig(): Promise<SecurityConfig> {
+    return this.send('getSecurityConfig');
+  }
+
   // ===========================================================================
   // DOM Interaction
   // ===========================================================================
@@ -1026,11 +1187,11 @@ export class FoxPilotClient {
   // Data Extraction
   // ===========================================================================
 
-  async getHTML(selector?: string, options: TabTargetOptions = {}): Promise<{ html: string }> {
+  async getHTML(selector?: string, options: TabTargetOptions = {}): Promise<{ html: string; contentNonce?: string }> {
     return this.send('getHTML', { selector, ...options });
   }
 
-  async getText(selector?: string, options: TabTargetOptions = {}): Promise<{ text: string }> {
+  async getText(selector?: string, options: TabTargetOptions = {}): Promise<{ text: string; contentNonce?: string }> {
     return this.send('getText', { selector, ...options });
   }
 
@@ -1071,7 +1232,11 @@ export class FoxPilotClient {
   // JavaScript Execution
   // ===========================================================================
 
-  async evaluate<T = unknown>(code: string, options: TabTargetOptions = {}): Promise<{ result: T } | { error: { code: string; message: string } }> {
+  /**
+   * Run JavaScript in the page. With content boundaries on, `result` is a
+   * string: the JSON of the value, wrapped in boundary markers.
+   */
+  async evaluate<T = unknown>(code: string, options: TabTargetOptions = {}): Promise<{ result: T; contentNonce?: string } | { error: { code: string; message: string } }> {
     return this.send('evaluate', { code, ...options });
   }
 

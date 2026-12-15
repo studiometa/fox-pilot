@@ -6,7 +6,15 @@ import { join } from 'node:path';
 // Set test token before importing the client
 process.env.FOX_PILOT_TOKEN = 'test-token';
 
-import { FoxPilotClient, getRequestTimeout, serializeUrlPattern } from './index';
+import {
+  FoxPilotClient,
+  getRequestTimeout,
+  getSecurityOptionsFromEnv,
+  parseDomainList,
+  parsePolicy,
+  serializeUrlPattern,
+} from './index';
+
 
 // Mock WebSocket
 class MockWebSocket {
@@ -935,6 +943,123 @@ describe('FoxPilotClient', () => {
       await expect(client.batch([{ method: '' }])).rejects.toThrow('Invalid batch command at index 0');
       await expect(client.batch({} as never)).rejects.toThrow('array of commands');
       expect(mockWsInstance!.sentMessages).toHaveLength(1);
+    });
+  });
+
+  describe('security options', () => {
+    const ENV_KEYS = ['FOX_PILOT_ALLOWED_DOMAINS', 'FOX_PILOT_CONTENT_BOUNDARIES', 'FOX_PILOT_POLICY'];
+
+    afterEach(() => {
+      for (const key of ENV_KEYS) {
+        delete process.env[key];
+      }
+    });
+
+    async function connect(options: ConstructorParameters<typeof FoxPilotClient>[0] = {}) {
+      const client = new FoxPilotClient(options);
+      const connectPromise = client.connect();
+      await vi.waitFor(() => expect(mockWsInstance).not.toBeNull());
+      setTimeout(() => {
+        const authMessage = JSON.parse(mockWsInstance!.sentMessages[0]!);
+        mockWsInstance!.receiveMessage({ id: authMessage.id, success: true, result: { authenticated: true } });
+      }, 10);
+      await connectPromise;
+      return client;
+    }
+
+    async function lastSent(promise: Promise<unknown>, result: unknown = { success: true }) {
+      await vi.waitFor(() => expect(mockWsInstance!.sentMessages.length).toBeGreaterThan(1));
+      const sent = JSON.parse(mockWsInstance!.sentMessages.at(-1)!);
+      mockWsInstance!.receiveMessage({ id: sent.id, success: true, result });
+      await promise;
+      return sent;
+    }
+
+    it('should not send security options by default', async () => {
+      const client = await connect();
+      const sent = await lastSent(client.getText('main'), { text: '' });
+      expect(sent.params).toEqual({ selector: 'main' });
+    });
+
+    it('should send the security options with each command', async () => {
+      const client = await connect({
+        allowedDomains: ['example.com'],
+        contentBoundaries: true,
+        policy: { evaluate: 'deny' },
+      });
+      const sent = await lastSent(client.navigate('https://example.com'));
+      expect(sent.params).toEqual({
+        url: 'https://example.com',
+        allowedDomains: ['example.com'],
+        contentBoundaries: true,
+        policy: { evaluate: 'deny' },
+      });
+    });
+
+    it('should not send the security options with the auth command', async () => {
+      await connect({ allowedDomains: ['example.com'] });
+      const auth = JSON.parse(mockWsInstance!.sentMessages[0]!);
+      expect(auth.params).toEqual({ token: 'test-token' });
+    });
+
+    it('should read the security options from the environment', async () => {
+      process.env.FOX_PILOT_ALLOWED_DOMAINS = 'example.com, example.org';
+      process.env.FOX_PILOT_CONTENT_BOUNDARIES = '1';
+      process.env.FOX_PILOT_POLICY = 'evaluate=confirm,upload=deny';
+      const client = await connect();
+      expect(client.getSecurityOptions()).toEqual({
+        allowedDomains: ['example.com', 'example.org'],
+        contentBoundaries: true,
+        policy: { evaluate: 'confirm', upload: 'deny' },
+      });
+    });
+
+    it('should prefer the explicit options over the environment', () => {
+      process.env.FOX_PILOT_ALLOWED_DOMAINS = 'example.com';
+      process.env.FOX_PILOT_CONTENT_BOUNDARIES = 'true';
+      const client = new FoxPilotClient({ allowedDomains: ['example.org'], contentBoundaries: false });
+      expect(client.getSecurityOptions()).toMatchObject({ allowedDomains: ['example.org'], contentBoundaries: false });
+    });
+
+    it('should reject an invalid policy', () => {
+      expect(() => new FoxPilotClient({ policy: { evaluate: 'maybe' as never } })).toThrow('Invalid policy for evaluate');
+      process.env.FOX_PILOT_POLICY = 'download=deny';
+      expect(() => new FoxPilotClient()).toThrow('Invalid policy action: download');
+    });
+
+    it('getSecurityConfig() should send getSecurityConfig command', async () => {
+      const client = await connect();
+      const config = {
+        allowedDomains: [],
+        contentBoundaries: false,
+        policy: { evaluate: 'allow', upload: 'allow', newDomain: 'allow' },
+        confirmationTimeout: 20000,
+      };
+      const promise = client.getSecurityConfig();
+      const sent = await lastSent(promise, config);
+      expect(sent.method).toBe('getSecurityConfig');
+      expect(await promise).toEqual(config);
+    });
+  });
+
+  describe('security option parsers', () => {
+    it('parseDomainList() should split on commas, spaces and new lines', () => {
+      expect(parseDomainList('a.com, b.com\nc.com  d.com,')).toEqual(['a.com', 'b.com', 'c.com', 'd.com']);
+    });
+
+    it('parsePolicy() should parse action=decision pairs', () => {
+      expect(parsePolicy('evaluate=deny, upload=confirm,newDomain=allow')).toEqual({
+        evaluate: 'deny',
+        upload: 'confirm',
+        newDomain: 'allow',
+      });
+      expect(parsePolicy('')).toEqual({});
+      expect(() => parsePolicy('evaluate')).toThrow('Invalid policy for evaluate');
+    });
+
+    it('getSecurityOptionsFromEnv() should read the given environment', () => {
+      expect(getSecurityOptionsFromEnv({ FOX_PILOT_CONTENT_BOUNDARIES: 'no' })).toEqual({ contentBoundaries: false });
+      expect(getSecurityOptionsFromEnv({})).toEqual({});
     });
   });
 
