@@ -42,6 +42,7 @@ function createBrowser({ withGroups = true, storedMode }: { withGroups?: boolean
 
   const tabsOnRemoved = createEvent();
   const windowsOnRemoved = createEvent();
+  const windowsOnFocusChanged = createEvent();
   const groupsOnRemoved = createEvent();
 
   const createTab = ({ url = 'about:blank', windowId = 1, active = true }: Partial<MockTab>) => {
@@ -124,8 +125,11 @@ function createBrowser({ withGroups = true, storedMode }: { withGroups?: boolean
         return win;
       }),
       getLastFocused: vi.fn(async () => windows.get(1)),
+      getAll: vi.fn(async () => [...windows.values()]),
       update: vi.fn(async () => null),
       onRemoved: windowsOnRemoved,
+      onFocusChanged: windowsOnFocusChanged,
+      WINDOW_ID_NONE: -1,
     },
   };
 
@@ -161,7 +165,15 @@ function createBrowser({ withGroups = true, storedMode }: { withGroups?: boolean
     windowsOnRemoved.emit(windowId);
   };
 
-  return { browser, tabs, windows, groups, closeWindow };
+  /** Simulate the user focusing a window */
+  const focusWindow = (windowId: number) => {
+    for (const win of windows.values()) {
+      win.focused = win.id === windowId;
+    }
+    windowsOnFocusChanged.emit(windowId);
+  };
+
+  return { browser, tabs, windows, groups, closeWindow, focusWindow };
 }
 
 /**
@@ -316,6 +328,51 @@ describe('background agent tab', () => {
 
       expect(env.browser.windows.create).not.toHaveBeenCalled();
       expect(env.browser.tabs.group).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not open the tab in the agent window when it is the last focused window', async () => {
+      env = loadBackground();
+      await env.run('navigate', { url: 'https://example.com' });
+      const { agentWindowId } = await env.run('getConfig');
+      env.focusWindow(agentWindowId);
+      env.browser.windows.getLastFocused.mockImplementation(async () => env.windows.get(agentWindowId));
+
+      const { tabId } = await env.run('newTab', { tabMode: 'group' });
+
+      expect(env.tabs.get(tabId)!.windowId).toBe(1);
+      expect(env.browser.windows.create).toHaveBeenCalledTimes(1);
+    });
+
+    it('uses the user window that had the focus most recently', async () => {
+      env = loadBackground();
+      env.windows.set(2, { id: 2, focused: false });
+      await env.run('navigate', { url: 'https://example.com' });
+      const { agentWindowId } = await env.run('getConfig');
+      env.focusWindow(2);
+      env.focusWindow(agentWindowId);
+      env.browser.windows.getLastFocused.mockImplementation(async () => env.windows.get(agentWindowId));
+
+      const { tabId } = await env.run('newTab', { tabMode: 'group' });
+
+      expect(env.tabs.get(tabId)!.windowId).toBe(2);
+    });
+
+    it('opens a new window when the user has no window', async () => {
+      env = loadBackground();
+      await env.run('navigate', { url: 'https://example.com' });
+      const { agentWindowId } = await env.run('getConfig');
+      env.closeWindow(1);
+      env.browser.windows.getLastFocused.mockImplementation(async () => env.windows.get(agentWindowId));
+
+      const { tabId } = await env.run('newTab', { tabMode: 'group' });
+
+      const tab = env.tabs.get(tabId)!;
+      expect(tab.windowId).not.toBe(agentWindowId);
+      expect(env.browser.windows.create).toHaveBeenCalledTimes(2);
+      expect(env.browser.tabs.group).toHaveBeenCalledWith({
+        tabIds: [tabId],
+        createProperties: { windowId: tab.windowId },
+      });
     });
 
     it('works without the tab group API', async () => {
