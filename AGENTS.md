@@ -147,7 +147,7 @@ Each merge into `main` starts a release. To ship several changes in one release,
 
 - **Manifest V2**: Chosen for persistent background script (V3 service workers can be killed)
 - **Native Messaging**: Firefox extension ↔ Native host binary communication
-- **WebSocket**: Agent ↔ Native host communication on localhost:9222
+- **WebSocket**: Agent ↔ Native host communication on localhost:9222 (`FOX_PILOT_BIND`, `FOX_PILOT_PORT`; `FOX_PILOT_URL` on the agent side)
 - **Authentication**: Token-based (FOX_PILOT_TOKEN env var)
 - **Platform Packages**: Native host compiled to separate npm packages per platform (~58MB each)
 - **Vite Build**: Client and CLI are built with Vite 8 (Rolldown) for npm distribution

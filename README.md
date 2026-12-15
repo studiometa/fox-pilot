@@ -336,6 +336,8 @@ fox-pilot security                   # Show the effective security settings
 | Option | Description |
 |--------|-------------|
 | `--json` | Output results as JSON |
+| `--endpoint <url>` | WebSocket URL of the native host (default: `FOX_PILOT_URL` or `ws://localhost:9222`, see [Agent on another machine](#agent-on-another-machine-tailscale)) |
+| `--token <token>` | Authentication token (default: `FOX_PILOT_TOKEN` or the configuration file; prefer the variable, other users can see command-line arguments) |
 | `--tab-mode <window\|group>` | Where to open the agent tab for this command (default: popup setting) |
 | `--tab-id <id>` | Run the command in this tab, not in the agent tab |
 | `--session <name>` | Session name (default: `FOX_PILOT_SESSION` or `cli`) |
@@ -400,7 +402,7 @@ The server reads the authentication token like the CLI: from the `FOX_PILOT_TOKE
 
 ### Session and options
 
-The MCP server works in the session `mcp` by default, so it has its own agent tab and does not share the agent tab of the CLI commands (session `cli`). It accepts the global options of the CLI: `--session` (or `FOX_PILOT_SESSION`), `--tab-mode`, `--tab-id`, `--container`, `--frame`, and the security options `--allowed-domains`, `--content-boundaries` and `--policy` (see [Security](#security)). Give each MCP client its own session name when several clients use the same Firefox:
+The MCP server works in the session `mcp` by default, so it has its own agent tab and does not share the agent tab of the CLI commands (session `cli`). It accepts the global options of the CLI: `--endpoint` (or `FOX_PILOT_URL`), `--token`, `--session` (or `FOX_PILOT_SESSION`), `--tab-mode`, `--tab-id`, `--container`, `--frame`, and the security options `--allowed-domains`, `--content-boundaries` and `--policy` (see [Security](#security)). Give each MCP client its own session name when several clients use the same Firefox:
 
 ```bash
 claude mcp add fox-pilot -- fox-pilot mcp --session claude --tab-mode group --container temporary
@@ -467,6 +469,71 @@ client.disconnect();
 
 See the [client library documentation](./packages/client/README.md) for the full API reference.
 
+## Agent on another machine (Tailscale)
+
+By default, the native host listens on `127.0.0.1:9222`: only agents on the machine that runs Firefox can connect. To let an agent on another machine of your [Tailscale](https://tailscale.com) tailnet use this Firefox, make the port reachable in the tailnet and give the token to the agent. The examples use the invented machine name `my-laptop` and tailnet `example-tailnet.ts.net`.
+
+> **Security:** an agent that can connect controls Firefox with your logged-in sessions: `eval` runs any JavaScript in your pages, so it can read and act on every site where you are logged in. Only expose the port to machines and users that you trust, keep the token secret, and consider the [security controls](#security) (for example `--policy evaluate=deny` or `--allowed-domains`).
+
+### On the Firefox machine
+
+Choose one of these options.
+
+**Option A: `tailscale serve` (recommended).** The native host keeps listening on `127.0.0.1`, and Tailscale forwards the port of the tailnet address to it:
+
+```bash
+tailscale serve --tcp 9222 tcp://localhost:9222   # Add --bg to keep it running in the background
+```
+
+Then limit who can reach the port with a [Tailscale ACL](https://tailscale.com/kb/1018/acls). For example, tag the Firefox machine `tag:firefox`, and only let your own user reach its port 9222:
+
+```json
+{
+  "grants": [
+    { "src": ["alice@example.com"], "dst": ["tag:firefox"], "ip": ["tcp:9222"] }
+  ]
+}
+```
+
+**Option B: listen on the Tailscale address.** Firefox starts the native host, and the native host reads its address from the environment of Firefox: `FOX_PILOT_BIND` (default `127.0.0.1`) and `FOX_PILOT_PORT` (default `9222`). Start Firefox with the Tailscale IP of the machine (`tailscale ip -4`):
+
+```bash
+FOX_PILOT_BIND=100.64.0.1 firefox
+```
+
+The native host logs a warning when it listens on an address that is not a loopback address. Limit who can reach the port with a Tailscale ACL, as in option A. Do not use `0.0.0.0`: it also exposes the port on your other networks.
+
+### Copy the token
+
+The agent machine needs the token of the Firefox machine. Read it on the Firefox machine:
+
+```bash
+cat ~/.config/fox-pilot/config.json   # {"token": "..."}
+```
+
+Then, on the agent machine, set `FOX_PILOT_TOKEN` to this value, or write the same `~/.config/fox-pilot/config.json` file. Keep the token out of shell history and shared files.
+
+### On the agent machine
+
+Install the CLI (`npm install -g @fox-pilot/cli`, no Firefox and no native host needed), and set the URL of the Firefox machine:
+
+```bash
+export FOX_PILOT_URL=ws://my-laptop.example-tailnet.ts.net:9222
+export FOX_PILOT_TOKEN=<token>
+fox-pilot open example.com
+
+# Or with options, for one command
+fox-pilot --endpoint ws://my-laptop.example-tailnet.ts.net:9222 get title
+```
+
+The MCP server takes the same variables and options:
+
+```bash
+claude mcp add fox-pilot --env FOX_PILOT_URL=ws://my-laptop.example-tailnet.ts.net:9222 -- fox-pilot mcp
+```
+
+The client library reads `FOX_PILOT_URL` too, or takes the `url` option: `new FoxPilotClient({ url: 'ws://my-laptop.example-tailnet.ts.net:9222' })`.
+
 ## Architecture
 
 ```
@@ -501,7 +568,7 @@ npm automatically installs only the binary for your platform.
 
 ### Security
 
-- WebSocket server listens only on `localhost`
+- WebSocket server listens only on `127.0.0.1` by default (`FOX_PILOT_BIND`, `FOX_PILOT_PORT`: see [Agent on another machine](#agent-on-another-machine-tailscale))
 - Token-based authentication (`FOX_PILOT_TOKEN` env var), compared in constant time
 - Firefox extension permissions limited to necessary APIs
 

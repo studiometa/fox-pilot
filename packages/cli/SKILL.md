@@ -343,6 +343,7 @@ fox-pilot snapshot -i
 | `--tab-mode <mode>`| `window` or `group` (agent tab) |
 | `--tab-id <id>`    | Target this tab, not the agent tab |
 | `--session <name>` | Session name (own agent tab) |
+| `--endpoint <url>` | Native host on another machine, for example `ws://my-laptop.example-tailnet.ts.net:9222` (or `FOX_PILOT_URL`) |
 | `--force`          | Skip the actionability checks |
 | `--timeout <ms>`   | Time limit: actions (default 2000), navigations and waits (default 30000) |
 | `--wait-until <e>` | Navigation: `load`, `domcontentloaded`, `commit`, `none` |
