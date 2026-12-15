@@ -45,6 +45,9 @@ import { tab } from './tab.ts';
 // Session
 import { session } from './session.ts';
 
+// Containers
+import { container } from './container.ts';
+
 // JavaScript Evaluation
 import { evaluate } from './eval.ts';
 
@@ -98,6 +101,9 @@ export const commands: Record<string, CommandHandler> = {
 
   // Session
   session,
+
+  // Containers
+  container,
 
   // JavaScript Evaluation
   eval: evaluate,

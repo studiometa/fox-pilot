@@ -172,6 +172,32 @@ describe('parseGlobalOptions', () => {
     const { flags } = parseArgs(['click', '@e1', '--tab-mode', 'group', '--tab-id', '7']);
     expect(parseGlobalOptions(flags)).toEqual({ tabMode: 'group', tabId: 7 });
   });
+
+  it('should parse --container', () => {
+    const { args, flags } = parseArgs(['open', 'example.com', '--container', 'Fox Pilot']);
+    expect(args).toEqual(['open', 'example.com']);
+    expect(parseGlobalOptions(flags)).toEqual({ container: 'Fox Pilot' });
+  });
+
+  it('should accept "default" and cookie store IDs for --container', () => {
+    expect(parseGlobalOptions({ container: 'default' })).toEqual({ container: 'default' });
+    expect(parseGlobalOptions({ container: ' firefox-container-1 ' })).toEqual({ container: 'firefox-container-1' });
+  });
+
+  it('should reject --container without a value', () => {
+    expect(() => parseGlobalOptions({ container: '' })).toThrow('Missing value for --container');
+    expect(() => parseGlobalOptions({ container: true })).toThrow('Missing value for --container');
+  });
+
+  it('should reject a temporary container', () => {
+    const { flags } = parseArgs(['open', 'example.com', '--container', 'temporary']);
+    expect(() => parseGlobalOptions(flags)).toThrow('cannot use a temporary container');
+  });
+
+  it('should parse --container with the tab options', () => {
+    const { flags } = parseArgs(['open', 'example.com', '--tab-mode', 'group', '--container', 'Work']);
+    expect(parseGlobalOptions(flags)).toEqual({ tabMode: 'group', container: 'Work' });
+  });
 });
 
 describe('parseActionOptions', () => {
