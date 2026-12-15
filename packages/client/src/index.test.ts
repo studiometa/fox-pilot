@@ -1030,6 +1030,7 @@ describe('FoxPilotClient', () => {
     it('getSecurityConfig() should send getSecurityConfig command', async () => {
       const client = await connect();
       const config = {
+        allDomainsAllowed: true,
         allowedDomains: [],
         contentBoundaries: false,
         policy: { evaluate: 'allow', upload: 'allow', newDomain: 'allow' },

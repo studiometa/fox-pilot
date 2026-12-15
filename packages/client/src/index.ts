@@ -172,8 +172,10 @@ export interface SecurityOptions {
  * of the session
  */
 export interface SecurityConfig {
-  /** A domain must match each list. No list: all domains. */
-  allowedDomains: string[][];
+  /** True when no domain allowlist applies */
+  allDomainsAllowed: boolean;
+  /** Domains that commands can use, with their subdomains (popup settings and session options together) */
+  allowedDomains: string[];
   contentBoundaries: boolean;
   policy: Record<PolicyAction, PolicyDecision>;
   /** Time in ms for the user to confirm an action */
