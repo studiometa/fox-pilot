@@ -196,6 +196,9 @@ async function executeCommand(method, params, sessionId) {
     // Waiting
     waitForSelector,
     waitForText,
+    waitForFunction,
+    waitForUrl,
+    waitForLoadState,
     wait,
 
     // Semantic Locators
@@ -509,8 +512,12 @@ async function evaluate({ code, ...target }) {
 // Waiting Commands
 // ============================================================================
 
-async function waitForSelector({ selector, timeout = 30000, ...target }) {
-  return executeInContentScript('waitForSelector', { selector, timeout }, target);
+/**
+ * Wait for an element: `state` is "visible" (default), "hidden", "attached"
+ * or "detached"
+ */
+async function waitForSelector({ selector, timeout = 30000, state, ...target }) {
+  return executeInContentScript('waitForSelector', { selector, timeout, state }, target);
 }
 
 async function waitForText({ text, timeout = 30000, ...target }) {
@@ -522,18 +529,91 @@ async function wait({ ms }) {
   return { success: true };
 }
 
+/**
+ * Wait until a JavaScript condition is truthy in the page. `code` is an
+ * expression, a function, or a function body with `return`.
+ */
+async function waitForFunction({ code, timeout = 30000, polling, ...target }) {
+  return executeInContentScript('waitForFunction', { code, timeout, polling }, target);
+}
+
+/**
+ * Wait until the URL of the tab matches a pattern, then until the page
+ * reaches the load state of `waitUntil` (default "load").
+ *
+ * Patterns: a glob when it contains "*" ("**" matches any characters, "*"
+ * matches any characters except "/"), a regular expression as "/source/flags",
+ * else a part of the URL.
+ */
+async function waitForUrl({ url, timeout, waitUntil, ...target }) {
+  const matches = createUrlMatcher(url);
+  const mode = resolveWaitUntil(waitUntil);
+  const timeoutMs = resolveTimeout(timeout);
+  const deadline = Date.now() + timeoutMs;
+  const tab = await getTargetTab(target);
+
+  for (;;) {
+    const current = await getTabById(tab.id);
+    if (matches(current.url || '')) {
+      if (mode !== 'none' && mode !== 'commit') {
+        await waitForTabState(tab.id, mode, Math.max(deadline - Date.now(), 0));
+      }
+      return { success: true, url: current.url };
+    }
+    if (Date.now() >= deadline) {
+      throw createError(
+        'TIMEOUT',
+        `Timeout ${timeoutMs}ms waiting for URL ${url} (current URL: ${current.url})`
+      );
+    }
+    await delay(WAIT_POLLING_INTERVAL);
+  }
+}
+
+/**
+ * Wait until the page of the tab reaches a load state: "load" (default),
+ * "domcontentloaded" or "networkidle" (no new network resource for 500 ms
+ * after the load).
+ */
+async function waitForLoadState({ state = 'load', timeout, ...target } = {}) {
+  if (!LOAD_STATES.includes(state)) {
+    throw createError(
+      'INVALID_LOAD_STATE',
+      `Invalid load state: ${state}. Use one of: ${LOAD_STATES.join(', ')}`
+    );
+  }
+  const timeoutMs = resolveTimeout(timeout);
+  const deadline = Date.now() + timeoutMs;
+  const tab = await getTargetTab(target);
+
+  await waitForTabState(tab.id, state === 'networkidle' ? 'load' : state, timeoutMs);
+
+  if (state === 'networkidle') {
+    await executeInContentScript(
+      'waitForNetworkIdle',
+      { timeout: Math.max(deadline - Date.now(), 0) },
+      { tabId: tab.id }
+    );
+  }
+
+  return { success: true, state };
+}
+
 // ============================================================================
 // Page Load Tracking
 // ============================================================================
 
 /** Default timeout (ms) of navigations and waits */
 const DEFAULT_WAIT_TIMEOUT = 30000;
+/** Time (ms) between two checks of a polling wait */
+const WAIT_POLLING_INTERVAL = 100;
 /** back/forward without history do nothing: stop waiting after this time (ms) */
 const HISTORY_NAVIGATION_START_TIMEOUT = 2000;
 /** Time (ms) to wait for a new navigation after a navigation error */
 const NAVIGATION_ERROR_GRACE = 1000;
 
 const WAIT_UNTIL_VALUES = ['load', 'domcontentloaded', 'commit', 'none'];
+const LOAD_STATES = ['load', 'domcontentloaded', 'networkidle'];
 
 /** Order of the load states of a page */
 const LOAD_STATE_RANK = {
@@ -596,6 +676,88 @@ function resolveTimeout(value) {
   return value !== undefined && value !== null && Number.isFinite(timeout) && timeout >= 0
     ? timeout
     : DEFAULT_WAIT_TIMEOUT;
+}
+
+/**
+ * @param {number} ms
+ * @returns {Promise<void>}
+ */
+function delay(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Create a function that tests a URL against a pattern (glob, "/regex/flags"
+ * or part of the URL)
+ * @param {string} pattern
+ * @returns {(url: string) => boolean}
+ */
+function createUrlMatcher(pattern) {
+  if (typeof pattern !== 'string' || pattern === '') {
+    throw createError('INVALID_URL_PATTERN', 'The URL pattern must be a non-empty string');
+  }
+
+  const regexMatch = /^\/(.+)\/([a-z]*)$/.exec(pattern);
+  if (regexMatch) {
+    let regex;
+    try {
+      regex = new RegExp(regexMatch[1], regexMatch[2]);
+    } catch {
+      throw createError('INVALID_URL_PATTERN', `Invalid regular expression: ${pattern}`);
+    }
+    return (url) => regex.test(url);
+  }
+
+  if (pattern.includes('*')) {
+    const source = pattern
+      .split(/(\*\*|\*)/)
+      .map((part) => {
+        if (part === '**') {
+          return '.*';
+        }
+        if (part === '*') {
+          return '[^/]*';
+        }
+        return part.replaceAll(/[.+?^${}()|[\]\\]/g, '\\$&');
+      })
+      .join('');
+    const regex = new RegExp(`^${source}$`);
+    return (url) => regex.test(url);
+  }
+
+  return (url) => url.includes(pattern);
+}
+
+/**
+ * Check if the page of a tab reached a load state
+ * @param {number} tabId
+ * @param {'commit' | 'domcontentloaded' | 'load'} state
+ * @returns {Promise<boolean>}
+ */
+async function isTabStateReached(tabId, state) {
+  const tracked = tabLoadStates.get(tabId);
+  if (tracked !== undefined && LOAD_STATE_RANK[tracked] >= LOAD_STATE_RANK[state]) {
+    return true;
+  }
+  const tab = await getTabById(tabId);
+  return tab.status === 'complete';
+}
+
+/**
+ * Wait until the page of a tab reaches a load state
+ * @param {number} tabId
+ * @param {'commit' | 'domcontentloaded' | 'load'} state
+ * @param {number} timeoutMs
+ * @returns {Promise<void>}
+ */
+async function waitForTabState(tabId, state, timeoutMs) {
+  const deadline = Date.now() + timeoutMs;
+  while (!(await isTabStateReached(tabId, state))) {
+    if (Date.now() >= deadline) {
+      throw createError('TIMEOUT', `Timeout ${timeoutMs}ms waiting for load state "${state}"`);
+    }
+    await delay(WAIT_POLLING_INTERVAL);
+  }
 }
 
 /**
