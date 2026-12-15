@@ -611,6 +611,29 @@ const WAIT_POLLING_INTERVAL = 100;
 const HISTORY_NAVIGATION_START_TIMEOUT = 2000;
 /** Time (ms) to wait for a new navigation after a navigation error */
 const NAVIGATION_ERROR_GRACE = 1000;
+/** Time (ms) to wait for the page to go on loading after an aborted load */
+const NAVIGATION_ABORT_GRACE = 5000;
+/** Error of a load replaced by another one: NS_BINDING_ABORTED (0x804B0002) */
+const ABORT_ERROR = /NS_BINDING_ABORTED|2152398850/;
+
+/**
+ * Check if a navigation error comes from a load that another load replaced
+ * @param {string} error
+ * @returns {boolean}
+ */
+function isAbortError(error) {
+  return ABORT_ERROR.test(String(error));
+}
+
+/**
+ * Check if a URL is a Firefox error page (network error, certificate error,
+ * blocked page)
+ * @param {string} [url]
+ * @returns {boolean}
+ */
+function isErrorPageUrl(url) {
+  return /^about:(neterror|certerror|blocked)/.test(url || '');
+}
 
 const WAIT_UNTIL_VALUES = ['load', 'domcontentloaded', 'commit', 'none'];
 const LOAD_STATES = ['load', 'domcontentloaded', 'networkidle'];
@@ -796,7 +819,13 @@ async function navigateAndWait(tabId, trigger, { waitUntil, timeout, startTimeou
 
   const done = new Promise((resolve, reject) => {
     let started = false;
+    /** URL of the current navigation (from its "loading" event) */
+    let navigationUrl = null;
+    /** Error of the current navigation, and its URL */
     let navigationError = null;
+    let failedUrl = null;
+    /** The current navigation was aborted (it can go on, for example after a process switch) */
+    let aborted = false;
     let errorTimer = null;
 
     const timer = setTimeout(() => {
@@ -819,6 +848,13 @@ async function navigateAndWait(tabId, trigger, { waitUntil, timeout, startTimeou
       }
     };
 
+    const clearAbort = () => {
+      if (aborted) {
+        aborted = false;
+        clearTimeout(errorTimer);
+      }
+    };
+
     const onNavigation = (type, details) => {
       if (details.tabId !== tabId) {
         return;
@@ -828,11 +864,24 @@ async function navigateAndWait(tabId, trigger, { waitUntil, timeout, startTimeou
       }
 
       if (type === 'error') {
-        if (!started) {
+        // Ignore the errors of an earlier navigation (for example the
+        // about:blank load of a new tab)
+        if (!started || (navigationUrl !== null && details.url && details.url !== navigationUrl)) {
           return;
         }
-        navigationError = details.error || 'unknown error';
+        const error = details.error || 'unknown error';
         clearTimeout(errorTimer);
+        if (isAbortError(error)) {
+          // A newer navigation or a process switch replaces this load: fail
+          // only when the page does not go on loading
+          aborted = true;
+          errorTimer = setTimeout(() => {
+            finish(createError('NAVIGATION_FAILED', `Navigation failed: ${error}`));
+          }, NAVIGATION_ABORT_GRACE);
+          return;
+        }
+        navigationError = error;
+        failedUrl = details.url || navigationUrl;
         errorTimer = setTimeout(reached, NAVIGATION_ERROR_GRACE);
         return;
       }
@@ -845,13 +894,23 @@ async function navigateAndWait(tabId, trigger, { waitUntil, timeout, startTimeou
         return;
       }
 
-      if (type === 'loading' || type === 'commit') {
+      if (type === 'loading') {
         started = true;
-        if (type === 'commit' && navigationError) {
-          // A new navigation replaces the failed one
+        navigationUrl = details.url || null;
+        clearAbort();
+        if (navigationError && details.url !== failedUrl && !isErrorPageUrl(details.url)) {
+          // A new navigation replaces the failed one. The commit of the error
+          // page of the failed navigation does not clear the error.
           navigationError = null;
+          failedUrl = null;
           clearTimeout(errorTimer);
         }
+      }
+      if (type === 'commit') {
+        started = true;
+      }
+      if (type in LOAD_STATE_RANK && type !== 'loading') {
+        clearAbort();
       }
 
       if (started && LOAD_STATE_RANK[type] >= target) {
