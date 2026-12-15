@@ -17,6 +17,7 @@ import {
   isAnonymousSession,
   parseSessionName,
 } from './sessions.ts';
+import { getRequestTimeout } from './timeout.ts';
 
 const PORT = 9222;
 
@@ -392,7 +393,7 @@ function forwardToExtension(message: ExtensionRequest): Promise<ExtensionRespons
     const timeout = setTimeout(() => {
       pendingRequests.delete(message.id);
       reject(new Error('Extension response timeout'));
-    }, 30000);
+    }, getRequestTimeout(message.params));
 
     pendingRequests.set(message.id, {
       resolve: (response) => {

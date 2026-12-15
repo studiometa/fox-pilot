@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { getRequestTimeout } from './timeout.ts';
 
 // Set test token
 process.env.FOX_PILOT_TOKEN = 'test-token';
@@ -160,5 +161,23 @@ describe('Config File', () => {
       const appData = process.env.APPDATA;
       expect(appData).toBeDefined();
     }
+  });
+});
+
+describe('getRequestTimeout', () => {
+  it('should wait 30 s and a margin by default', () => {
+    expect(getRequestTimeout()).toBe(35000);
+    expect(getRequestTimeout({ selector: '#a' })).toBe(35000);
+  });
+
+  it('should wait longer than the timeout of the command', () => {
+    expect(getRequestTimeout({ timeout: 60000 })).toBe(65000);
+    expect(getRequestTimeout({ ms: 40000 })).toBe(45000);
+    expect(getRequestTimeout({ timeout: 2000 })).toBe(35000);
+  });
+
+  it('should ignore invalid values', () => {
+    expect(getRequestTimeout({ timeout: 'soon' })).toBe(35000);
+    expect(getRequestTimeout({ timeout: -1 })).toBe(35000);
   });
 });
