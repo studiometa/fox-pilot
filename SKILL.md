@@ -91,6 +91,17 @@ fox-pilot scroll <dir> [px]        # Scroll (up/down/left/right)
 fox-pilot hover <sel>              # Hover element
 ```
 
+Actions scroll the element into view and wait up to 2s (`--timeout <ms>`) until it is visible, enabled and not covered. On failure, the error starts with a code:
+
+- `ELEMENT_COVERED` - a modal, overlay or cookie banner is on top: close it, then retry
+- `ELEMENT_NOT_VISIBLE` - the element is hidden: open the menu or section that contains it
+- `ELEMENT_DISABLED` - fill the required fields first
+- `NOT_EDITABLE` - use `fill`/`type` on a textbox, not on its container
+- `ELEMENT_NOT_FOUND` / `ELEMENT_DETACHED` - the page changed: take a new snapshot
+- `STATE_NOT_CHANGED` - the checkbox did not change: check the page with a snapshot
+
+Use `--force` only when you are sure that the check is wrong.
+
 ### Get Information
 
 ```bash
@@ -245,6 +256,8 @@ fox-pilot snapshot -i
 | `--tab-mode <mode>`| `window` or `group` (agent tab) |
 | `--tab-id <id>`    | Target this tab, not the agent tab |
 | `--session <name>` | Session name (own agent tab) |
+| `--force`          | Skip the actionability checks |
+| `--timeout <ms>`   | Wait time for actionability (default 2000) |
 | `-f, --full`       | Full page screenshot      |
 | `-i, --interactive`| Interactive elements only |
 | `-c, --compact`    | Compact snapshot          |
