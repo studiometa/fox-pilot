@@ -19,9 +19,10 @@ import {
 } from './sessions.ts';
 import { getRequestTimeout } from './timeout.ts';
 import { isValidToken } from './auth.ts';
+import { formatServerUrl, getExposureWarning, getListenOptions } from './listen.ts';
 
-
-const PORT = 9222;
+// FOX_PILOT_BIND and FOX_PILOT_PORT (default: 127.0.0.1:9222)
+const LISTEN = getListenOptions();
 
 // =============================================================================
 // Token Management
@@ -231,8 +232,8 @@ function handleExtensionMessage(message: ExtensionResponse): void {
 // =============================================================================
 
 const server = Bun.serve<WebSocketData>({
-  port: PORT,
-  hostname: '127.0.0.1',
+  port: LISTEN.port,
+  hostname: LISTEN.hostname,
 
   fetch(req, server) {
     // Upgrade HTTP to WebSocket
@@ -427,7 +428,11 @@ function broadcastToClients(message: ExtensionResponse): void {
 // Start reading from stdin
 readNativeMessages();
 
-console.error(`[Native Host] WebSocket server listening on ws://127.0.0.1:${PORT}`);
+console.error(`[Native Host] WebSocket server listening on ${formatServerUrl(LISTEN)}`);
+const exposureWarning = getExposureWarning(LISTEN);
+if (exposureWarning) {
+  console.error(`[Native Host] ${exposureWarning}`);
+}
 console.error('[Native Host] Started');
 
 // Handle termination
