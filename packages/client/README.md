@@ -185,7 +185,14 @@ interface ActionOptions {
 ### Accessibility Snapshot
 
 ```typescript
-await client.snapshot(options?: SnapshotOptions): Promise<{ tree: unknown; text: string; refCount: number }>
+await client.snapshot(options?: SnapshotOptions): Promise<SnapshotResult>
+
+interface SnapshotResult {
+  tree: unknown;
+  text: string;      // Snapshot text, or the delta with `delta: true`
+  refCount: number;  // Number of elements in the snapshot
+  delta?: { added: string[]; removed: string[]; changed: string[] } | null;
+}
 ```
 
 | Option | Type | Default | Description |
@@ -194,6 +201,20 @@ await client.snapshot(options?: SnapshotOptions): Promise<{ tree: unknown; text:
 | `compact` | `boolean` | `false` | Remove empty structural elements |
 | `depth` | `number \| null` | `null` | Limit tree depth |
 | `scope` | `string \| null` | `null` | CSS selector to scope snapshot |
+| `delta` | `boolean` | `false` | Return only the changes since the last snapshot with the same options (`delta: null` without a previous snapshot) |
+
+- Refs are stable: an element keeps its ref in all the snapshots of a page. The ref numbers continue after a navigation, and a ref of a previous page load throws `STALE_REF`. A ref of an element that left the page throws `ELEMENT_DETACHED`.
+- Links have `href` (a path for same-origin links). Interactive elements without a name have a `hint` (`no name; id="menu"`). Interactive elements with the same role and name have `nth`, `of` and `context` (the heading or label of their container).
+- Delta lines: `+` added, `-` removed, `~` changed.
+
+#### Observe
+
+Actions (`click`, `type`, `fill`, `press`, `select`, `check`, `uncheck`, `hover`, `scroll`) accept `observe: true` or snapshot options. The result then has `observed`: the snapshot changes that the action caused, after the DOM is quiet for 150 ms (at most 1.5 s). When the action starts a navigation, `observed.navigated` is `true`.
+
+```typescript
+const { observed } = await client.click('@e5', { observe: { interactive: true } });
+console.log(observed?.text); // + dialog "Cart" [ref=@e12]
+```
 
 ### Semantic Locators
 
@@ -295,6 +316,8 @@ try {
 
 Common error codes:
 - `ELEMENT_NOT_FOUND` - Selector didn't match any element
+- `STALE_REF` - The ref is from a previous page load: take a new snapshot
+- `PAGE_UNLOADED` - The page unloaded before the response of the action (the action is not run again)
 - `ELEMENT_DETACHED`, `ELEMENT_NOT_VISIBLE`, `ELEMENT_DISABLED`, `ELEMENT_COVERED`, `NOT_EDITABLE`, `INVALID_VALUE`, `INVALID_ELEMENT`, `STATE_NOT_CHANGED` - Actionability errors (see [Actionability](#actionability))
 - `TIMEOUT` - Operation timed out
 - `NOT_AUTHENTICATED` - Invalid or missing token

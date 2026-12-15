@@ -137,7 +137,7 @@ export interface TabTargetOptions {
  * element. It retries these checks until `timeout`, then fails with one of
  * the {@link ActionErrorCode} codes.
  */
-export interface ActionOptions extends TabTargetOptions {
+export interface ActionOptions extends TabTargetOptions, ObserveOptions {
   /** Skip the actionability checks (default: false) */
   force?: boolean;
   /** Time in ms to wait for the element to become actionable (default: 2000) */
@@ -165,7 +165,11 @@ export type ActionErrorCode =
   /** Wrong element kind, for example select on an input */
   | 'INVALID_ELEMENT'
   /** check or uncheck clicked the element, but its state did not change */
-  | 'STATE_NOT_CHANGED';
+  | 'STATE_NOT_CHANGED'
+  /** The ref is from a previous page load: take a new snapshot */
+  | 'STALE_REF'
+  /** The page unloaded before the response of the action */
+  | 'PAGE_UNLOADED';
 
 /**
  * When a navigation command (navigate, back, forward, reload) returns:
@@ -277,13 +281,63 @@ export interface SnapshotOptions extends TabTargetOptions {
   compact?: boolean;
   depth?: number | null;
   scope?: string | null;
+  /**
+   * Return only the changes since the last snapshot with the same options
+   * (`delta`). Without a previous snapshot in the page, the result is a
+   * full snapshot with `delta: null`.
+   */
+  delta?: boolean;
+}
+
+/**
+ * Changes between two snapshots. Each item is a snapshot line, for example
+ * `button "Save" [ref=@e4] [disabled]`.
+ */
+export interface SnapshotDelta {
+  added: string[];
+  removed: string[];
+  changed: string[];
+}
+
+export interface SnapshotResult {
+  tree: unknown;
+  /** Snapshot text, or the delta ("+" added, "-" removed, "~" changed) with `delta: true` */
+  text: string;
+  /** Number of elements in the snapshot */
+  refCount: number;
+  /** With `delta: true`: the changes, null without a previous snapshot */
+  delta?: SnapshotDelta | null;
+}
+
+/**
+ * Changes that an action caused (`observe` option)
+ */
+export interface ObservedChanges extends SnapshotDelta {
+  /** The changes as text ("+" added, "-" removed, "~" changed) */
+  text: string;
+  /** true when the page started to navigate: take a new snapshot */
+  navigated?: boolean;
+}
+
+export interface ObserveOptions {
+  /**
+   * Return the snapshot changes that the action caused (`observed`). Give
+   * snapshot options (for example `{ interactive: true }`) or `true`.
+   */
+  observe?: boolean | Omit<SnapshotOptions, 'delta' | 'tabId'>;
+}
+
+export interface ActionResult {
+  success: boolean;
+  /** With the `observe` option */
+  observed?: ObservedChanges;
 }
 
 export interface ScreenshotOptions extends TabTargetOptions {
   fullPage?: boolean;
 }
 
-export interface ScrollOptions extends TabTargetOptions {
+export interface ScrollOptions extends TabTargetOptions, ObserveOptions {
   x?: number;
   y?: number;
   selector?: string;
@@ -636,15 +690,15 @@ export class FoxPilotClient {
     return this.send('query', { selector, ...options });
   }
 
-  async click(selector: string, options: ActionOptions = {}): Promise<{ success: boolean }> {
+  async click(selector: string, options: ActionOptions = {}): Promise<ActionResult> {
     return this.send('click', { selector, ...options });
   }
 
-  async type(selector: string, text: string, options: ActionOptions = {}): Promise<{ success: boolean }> {
+  async type(selector: string, text: string, options: ActionOptions = {}): Promise<ActionResult> {
     return this.send('type', { selector, text, ...options });
   }
 
-  async scroll(options: ScrollOptions = {}): Promise<{ success: boolean }> {
+  async scroll(options: ScrollOptions = {}): Promise<ActionResult> {
     return this.send('scroll', options);
   }
 
@@ -652,30 +706,30 @@ export class FoxPilotClient {
     return this.send('scroll', { selector, ...options });
   }
 
-  async hover(selector: string, options: ActionOptions = {}): Promise<{ success: boolean }> {
+  async hover(selector: string, options: ActionOptions = {}): Promise<ActionResult> {
     return this.send('hover', { selector, ...options });
   }
 
-  async fill(selector: string, text: string, options: ActionOptions = {}): Promise<{ success: boolean }> {
+  async fill(selector: string, text: string, options: ActionOptions = {}): Promise<ActionResult> {
     return this.send('fill', { selector, text, ...options });
   }
 
-  async press(key: string, selector: string | null = null, options: TabTargetOptions = {}): Promise<{ success: boolean }> {
+  async press(key: string, selector: string | null = null, options: TabTargetOptions & ObserveOptions = {}): Promise<ActionResult> {
     return this.send('press', { key, selector, ...options });
   }
 
   /**
    * Select an option by value, or by visible text when no option has this value
    */
-  async select(selector: string, value: string, options: ActionOptions = {}): Promise<{ success: boolean; selectedValue: string; selectedText: string }> {
+  async select(selector: string, value: string, options: ActionOptions = {}): Promise<ActionResult & { selectedValue: string; selectedText: string }> {
     return this.send('select', { selector, value, ...options });
   }
 
-  async check(selector: string, options: ActionOptions = {}): Promise<{ success: boolean; checked: boolean }> {
+  async check(selector: string, options: ActionOptions = {}): Promise<ActionResult & { checked: boolean }> {
     return this.send('check', { selector, ...options });
   }
 
-  async uncheck(selector: string, options: ActionOptions = {}): Promise<{ success: boolean; checked: boolean }> {
+  async uncheck(selector: string, options: ActionOptions = {}): Promise<ActionResult & { checked: boolean }> {
     return this.send('uncheck', { selector, ...options });
   }
 
@@ -695,7 +749,12 @@ export class FoxPilotClient {
   // Snapshot
   // ===========================================================================
 
-  async snapshot(options: SnapshotOptions = {}): Promise<{ tree: unknown; text: string; refCount: number }> {
+  /**
+   * Accessibility snapshot with refs (`@e1`). An element keeps its ref in
+   * all the snapshots of a page. A ref of a previous page load fails with
+   * `STALE_REF`.
+   */
+  async snapshot(options: SnapshotOptions = {}): Promise<SnapshotResult> {
     return this.send('snapshot', options);
   }
 
