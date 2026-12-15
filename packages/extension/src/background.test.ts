@@ -87,9 +87,9 @@ function createBrowser({ withGroups = true, storedMode }: { withGroups?: boolean
         tabs.delete(id);
         tabsOnRemoved.emit(id, {});
       }),
-      reload: vi.fn(async () => {}),
-      goBack: vi.fn(async () => {}),
-      goForward: vi.fn(async () => {}),
+      reload: vi.fn(async () => null),
+      goBack: vi.fn(async () => null),
+      goForward: vi.fn(async () => null),
       sendMessage: vi.fn(async (_id: number, message: unknown) => ({ received: message })),
       executeScript: vi.fn(async () => []),
       captureTab: vi.fn(async (id: number) => `data:image/png;base64,tab-${id}`),
@@ -124,7 +124,7 @@ function createBrowser({ withGroups = true, storedMode }: { withGroups?: boolean
         return win;
       }),
       getLastFocused: vi.fn(async () => windows.get(1)),
-      update: vi.fn(async () => {}),
+      update: vi.fn(async () => null),
       onRemoved: windowsOnRemoved,
     },
   };
@@ -151,7 +151,7 @@ function createBrowser({ withGroups = true, storedMode }: { withGroups?: boolean
 
   /** Simulate the user closing a window */
   const closeWindow = (windowId: number) => {
-    for (const tab of [...tabs.values()]) {
+    for (const tab of tabs.values()) {
       if (tab.windowId === windowId) {
         tabs.delete(tab.id);
         tabsOnRemoved.emit(tab.id, { windowId, isWindowClosing: true });
@@ -171,7 +171,7 @@ function loadBackground(options: Parameters<typeof createBrowser>[0] = {}) {
   const mock = createBrowser(options);
   const context = createContext({
     browser: mock.browser,
-    console: { log: () => {}, warn: () => {}, error: () => {} },
+    console: { log: () => null, warn: () => null, error: () => null },
     setTimeout: () => 0,
   });
   runInContext(source, context);
