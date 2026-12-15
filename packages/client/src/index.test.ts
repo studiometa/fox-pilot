@@ -562,7 +562,7 @@ describe('FoxPilotClient', () => {
 
     it('getTabs() should return tabs with the agent flag', async () => {
       const client = await connect();
-      const tabs = [{ id: 1, url: 'https://example.com', title: 'Example', active: false, windowId: 2, agent: true }];
+      const tabs = [{ id: 1, url: 'https://example.com', title: 'Example', active: false, windowId: 2, agent: true, locked: false }];
       const promise = client.getTabs();
       await lastSent(promise, tabs);
       expect((await promise)[0]!.agent).toBe(true);
@@ -575,6 +575,101 @@ describe('FoxPilotClient', () => {
       const sent = await lastSent(promise, config);
       expect(sent.method).toBe('getConfig');
       expect(await promise).toEqual(config);
+    });
+  });
+
+  describe('sessions', () => {
+    async function connect(options: ConstructorParameters<typeof FoxPilotClient>[0] = {}, authResult: object = {}) {
+      const client = new FoxPilotClient(options);
+      const connectPromise = client.connect();
+
+      await vi.waitFor(() => expect(mockWsInstance).not.toBeNull());
+
+      setTimeout(() => {
+        const authMessage = JSON.parse(mockWsInstance!.sentMessages[0]!);
+        mockWsInstance!.receiveMessage({
+          id: authMessage.id,
+          success: true,
+          result: { authenticated: true, ...authResult },
+        });
+      }, 10);
+
+      await connectPromise;
+      return client;
+    }
+
+    function authParams() {
+      return JSON.parse(mockWsInstance!.sentMessages[0]!).params;
+    }
+
+    afterEach(() => {
+      delete process.env.FOX_PILOT_SESSION;
+    });
+
+    it('should not send a session name by default', async () => {
+      await connect();
+      expect(authParams()).toEqual({ token: 'test-token' });
+    });
+
+    it('should send the session name with the auth command', async () => {
+      await connect({ session: 'agent-1' });
+      expect(authParams()).toEqual({ token: 'test-token', session: 'agent-1' });
+    });
+
+    it('should read the session name from FOX_PILOT_SESSION', async () => {
+      process.env.FOX_PILOT_SESSION = 'from-env';
+      await connect();
+      expect(authParams().session).toBe('from-env');
+    });
+
+    it('should prefer the session option over FOX_PILOT_SESSION', async () => {
+      process.env.FOX_PILOT_SESSION = 'from-env';
+      await connect({ session: 'from-option' });
+      expect(authParams().session).toBe('from-option');
+    });
+
+    it('should not send the session name with other commands', async () => {
+      const client = await connect({ session: 'agent-1' });
+      const promise = client.getUrl();
+      await vi.waitFor(() => expect(mockWsInstance!.sentMessages.length).toBe(2));
+      const sent = JSON.parse(mockWsInstance!.sentMessages[1]!);
+      mockWsInstance!.receiveMessage({ id: sent.id, success: true, result: { url: '' } });
+      await promise;
+      expect(sent.params).toEqual({});
+    });
+
+    it('getSession() should return the session given by the server', async () => {
+      const client = await connect({}, { session: 'anonymous:abc' });
+      expect(client.getSession()).toBe('anonymous:abc');
+      client.disconnect();
+      expect(client.getSession()).toBeNull();
+    });
+
+    it('getSession() should return null with a server without sessions', async () => {
+      const client = await connect();
+      expect(client.getSession()).toBeNull();
+    });
+
+    it('releaseSession() should send releaseSession command', async () => {
+      const client = await connect({ session: 'agent-1' });
+      const promise = client.releaseSession();
+      await vi.waitFor(() => expect(mockWsInstance!.sentMessages.length).toBe(2));
+      const sent = JSON.parse(mockWsInstance!.sentMessages[1]!);
+      mockWsInstance!.receiveMessage({ id: sent.id, success: true, result: { success: true } });
+      await promise;
+      expect(sent.method).toBe('releaseSession');
+      expect(sent.params).toEqual({ forget: true });
+    });
+
+    it('should reject with the TAB_LOCKED and TAB_GONE codes', async () => {
+      const client = await connect();
+      for (const code of ['TAB_LOCKED', 'TAB_GONE']) {
+        const promise = client.click('#button');
+        await vi.waitFor(() => expect(mockWsInstance!.sentMessages.length).toBeGreaterThan(1));
+        const sent = JSON.parse(mockWsInstance!.sentMessages.at(-1)!);
+        mockWsInstance!.receiveMessage({ id: sent.id, success: false, error: { code, message: code } });
+        await expect(promise).rejects.toMatchObject({ code });
+      }
     });
   });
 

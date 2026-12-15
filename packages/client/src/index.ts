@@ -111,6 +111,13 @@ export interface ClientOptions {
    * Default tab for all commands. Without it, commands target the agent tab.
    */
   tabId?: number;
+  /**
+   * Session name. Clients with the same session name share the same agent
+   * tab, also across processes. Without a name (option or
+   * `FOX_PILOT_SESSION` env var), the client gets an anonymous session with
+   * its own agent tab, released when the client disconnects.
+   */
+  session?: string;
 }
 
 /**
@@ -123,6 +130,8 @@ export interface TabTargetOptions {
 export interface AgentConfig {
   tabMode: TabMode;
   defaultTabMode: TabMode;
+  /** Session of the client */
+  session: string;
   agentTabId: number | null;
   agentWindowId: number | null;
   agentGroupId: number | null;
@@ -171,8 +180,10 @@ export interface Tab {
   title: string;
   active: boolean;
   windowId: number;
-  /** True for the tab that the agent controls */
+  /** True for the agent tab of this session */
   agent: boolean;
+  /** True for the agent tab of another session: commands on it fail with TAB_LOCKED */
+  locked: boolean;
 }
 
 interface PendingRequest {
@@ -202,6 +213,8 @@ export class FoxPilotClient {
   private token: string;
   private tabMode: TabMode | undefined;
   private tabId: number | undefined;
+  private sessionName: string | undefined;
+  private session: string | null = null;
   private ws: WebSocket | null = null;
   private requestId = 0;
   private pendingRequests = new Map<string, PendingRequest>();
@@ -224,6 +237,15 @@ export class FoxPilotClient {
       this.setTabMode(options.tabMode);
     }
     this.tabId = options.tabId;
+    this.sessionName = options.session || process.env.FOX_PILOT_SESSION || undefined;
+  }
+
+  /**
+   * Get the session ID given by the server at authentication (null before
+   * the connection). It is the session name, or an anonymous session ID.
+   */
+  getSession(): string | null {
+    return this.session;
   }
 
   /**
@@ -285,16 +307,22 @@ export class FoxPilotClient {
       this.ws.close();
       this.ws = null;
     }
+    this.session = null;
   }
 
   /**
    * Authenticate with the server
    */
   private async authenticate(): Promise<void> {
-    const result = await this.send<{ authenticated: boolean }>('auth', { token: this.token });
+    const params: { token: string; session?: string } = { token: this.token };
+    if (this.sessionName !== undefined) {
+      params.session = this.sessionName;
+    }
+    const result = await this.send<{ authenticated: boolean; session?: string }>('auth', params);
     if (!result.authenticated) {
       throw new Error('Authentication failed');
     }
+    this.session = result.session ?? null;
   }
 
   /**
@@ -447,10 +475,19 @@ export class FoxPilotClient {
   }
 
   /**
-   * Get the tab mode and the agent tab, window and group IDs
+   * Get the tab mode, the session and the agent tab, window and group IDs
    */
   async getConfig(): Promise<AgentConfig> {
     return this.send('getConfig');
+  }
+
+  /**
+   * Release the session: its agent tab stays open, is no longer locked and
+   * is no longer the agent tab of the session. The next command opens a new
+   * agent tab.
+   */
+  async releaseSession(): Promise<{ success: boolean }> {
+    return this.send('releaseSession', { forget: true });
   }
 
   // ===========================================================================
