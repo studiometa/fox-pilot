@@ -1913,7 +1913,7 @@ if (browser.contextualIdentities && browser.contextualIdentities.onRemoved) {
             temporaryContainers.delete(key);
           }
         })
-        .catch(() => {});
+        .catch(() => null);
     }
     if (removedId) {
       updateStoredTemporaryContainers((list) => list.filter((id) => id !== removedId));
