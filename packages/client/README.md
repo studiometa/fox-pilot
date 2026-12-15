@@ -45,7 +45,7 @@ new FoxPilotClient(options?: ClientOptions)
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `url` | `string` | `'ws://localhost:9222'` | WebSocket server URL |
+| `url` | `string` | `FOX_PILOT_URL` or `'ws://localhost:9222'` | WebSocket URL of the native host, for example `ws://my-laptop.example-tailnet.ts.net:9222` for Firefox on another machine |
 | `token` | `string` | Auto-detected | Authentication token |
 | `tabMode` | `'window' \| 'group'` | Extension setting | Tab mode for this session (see [Agent Tab](#agent-tab)) |
 | `tabId` | `number` | Agent tab | Default tab for all commands |
