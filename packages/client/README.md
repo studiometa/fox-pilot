@@ -135,7 +135,7 @@ These controls protect your real browser profile when an agent uses it. They are
 
 | Control | Option | Environment variable | Effect |
 |---------|--------|----------------------|--------|
-| Domain allowlist | `allowedDomains: ['example.com']` | `FOX_PILOT_ALLOWED_DOMAINS=example.com,example.org` | Commands on tabs outside the allowed domains, and navigation to them, fail with `DOMAIN_NOT_ALLOWED`. The extension also cancels top-level requests of agent tabs (links, redirects, forms) outside the allowed domains. Subdomains are included. |
+| Domain allowlist | `allowedDomains: ['example.com']` | `FOX_PILOT_ALLOWED_DOMAINS=example.com,example.org` | Commands on tabs outside the allowed domains, and navigation to them, fail with `DOMAIN_NOT_ALLOWED`. The extension also cancels top-level requests of session tabs (the agent tab of each session, a tab that a session uses with `switchTab()`, and the tabs that they open) outside the allowed domains: links, redirects, forms. Subdomains are included. |
 | Content boundaries | `contentBoundaries: true` | `FOX_PILOT_CONTENT_BOUNDARIES=1` | Page-derived content in `snapshot()` (`text`), `getText()`, `getHTML()` and `evaluate()` is wrapped in markers with a random nonce. |
 | Action policy | `policy: { evaluate: 'confirm' }` | `FOX_PILOT_POLICY=evaluate=confirm,upload=deny` | `allow`, `confirm` or `deny` for `evaluate`, `upload` and `newDomain`. |
 
@@ -413,6 +413,7 @@ const { success, results } = await client.batch([
 - With `stopOnError: true`, the commands after the first failure do not run: their entries have `skipped: true`.
 - The commands run in the session of the client, like commands sent alone: the agent tab of the session, `TAB_LOCKED` for the tab of another session, `TAB_GONE` when the session tab was closed.
 - The batch `tabId`, `tabMode`, `container` and `frameId` (or the client defaults) apply to each command that does not set its own in its params.
+- The security options of the batch (`allowedDomains`, `contentBoundaries`, `policy`, or the client defaults) apply to each command, and the extension checks each command.
 - A batch cannot contain a batch. The client waits for the batch as long as the sum of the durations of its commands (the `timeout` or `ms` of each command, else 30 seconds).
 
 ### Events

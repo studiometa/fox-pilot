@@ -400,7 +400,7 @@ The server reads the authentication token like the CLI: from the `FOX_PILOT_TOKE
 
 ### Session and options
 
-The MCP server works in the session `mcp` by default, so it has its own agent tab and does not share the agent tab of the CLI commands (session `cli`). It accepts the global options of the CLI: `--session` (or `FOX_PILOT_SESSION`), `--tab-mode`, `--tab-id`, `--container` and `--frame`. Give each MCP client its own session name when several clients use the same Firefox:
+The MCP server works in the session `mcp` by default, so it has its own agent tab and does not share the agent tab of the CLI commands (session `cli`). It accepts the global options of the CLI: `--session` (or `FOX_PILOT_SESSION`), `--tab-mode`, `--tab-id`, `--container`, `--frame`, and the security options `--allowed-domains`, `--content-boundaries` and `--policy` (see [Security](#security)). Give each MCP client its own session name when several clients use the same Firefox:
 
 ```bash
 claude mcp add fox-pilot -- fox-pilot mcp --session claude --tab-mode group --container temporary
@@ -509,7 +509,7 @@ When the agent uses your real browser profile, you can turn on more controls. Th
 
 | Control | CLI flag | Environment variable | Effect |
 |---------|----------|----------------------|--------|
-| Domain allowlist | `--allowed-domains example.com,example.org` | `FOX_PILOT_ALLOWED_DOMAINS` | Commands and navigation outside the allowed domains (subdomains included) fail with `DOMAIN_NOT_ALLOWED`. The extension also cancels top-level requests of agent tabs outside these domains, for example links and redirects. Your own tabs are not blocked. |
+| Domain allowlist | `--allowed-domains example.com,example.org` | `FOX_PILOT_ALLOWED_DOMAINS` | Commands and navigation outside the allowed domains (subdomains included) fail with `DOMAIN_NOT_ALLOWED`. The extension also cancels top-level requests of session tabs outside these domains, for example links and redirects: the agent tab of each session, a tab that a session uses with `tab <index>`, and the tabs that they open. Your own tabs are not blocked. |
 | Content boundaries | `--content-boundaries` | `FOX_PILOT_CONTENT_BOUNDARIES=1` | Page content from `snapshot`, `get text`, `get html` and `eval` is wrapped in `<<<PAGE_CONTENT nonce=...>>>` and `<<<END_PAGE_CONTENT nonce=...>>>` markers. The nonce is random for each result, so a page cannot fake the end marker. |
 | Action policy | `--policy evaluate=confirm,upload=deny,newDomain=confirm` | `FOX_PILOT_POLICY` | For each sensitive action (`evaluate`, `upload`, `newDomain`): `allow`, `confirm` or `deny`. |
 

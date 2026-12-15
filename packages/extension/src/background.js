@@ -311,6 +311,11 @@ async function executeCommand(method, params, sessionId) {
   // The session always comes from the message, never from the client params
   const commandParams = { ...clientParams, session: session.id };
 
+  // A batch gives its security options to each of its commands
+  if (method === 'batch') {
+    commandParams.security = getSecurityParams({ allowedDomains, contentBoundaries, policy });
+  }
+
   await enforceSecurity(method, commandParams, security, securityOptions);
 
   const result = await handler(commandParams);
@@ -1299,6 +1304,9 @@ const BATCH_TARGET_PARAMS = ['tabId', 'tabMode', 'container', 'frameId'];
  * tab targeting logic as a command sent alone (agent tab, TAB_LOCKED,
  * TAB_GONE). The target params of the batch (`tabId`, `tabMode`,
  * `container`, `frameId`) apply to each command that does not set its own.
+ * The security options of the batch (`allowedDomains`, `contentBoundaries`,
+ * `policy`) apply to each command, and the security checks run for each
+ * command.
  * A command fails when it throws, or when it returns an `error` (the content
  * script reports errors this way).
  *
@@ -1310,9 +1318,10 @@ const BATCH_TARGET_PARAMS = ['tabId', 'tabMode', 'container', 'frameId'];
  * @param {string} [params.container]
  * @param {number} [params.frameId]
  * @param {string} [params.session] - Session of the client (set by executeCommand)
+ * @param {object} [params.security] - Security options of the batch (set by executeCommand)
  * @returns {Promise<{ success: boolean, results: Array<object> }>}
  */
-async function batch({ commands, stopOnError = false, session, ...target } = {}) {
+async function batch({ commands, stopOnError = false, session, security = {}, ...target } = {}) {
   if (!Array.isArray(commands)) {
     throw createError('INVALID_PARAMS', 'batch requires a "commands" array');
   }
@@ -1344,8 +1353,10 @@ async function batch({ commands, stopOnError = false, session, ...target } = {})
       if (method === 'batch') {
         throw createError('INVALID_PARAMS', 'A batch cannot contain a batch');
       }
-      // The session of the batch, never a session from the command params
-      const result = await executeCommand(method, { ...defaults, ...command.params }, session);
+      // The session of the batch, never a session from the command params.
+      // The security options of the batch apply to each command.
+      const params = { ...defaults, ...command.params, ...security };
+      const result = await executeCommand(method, params, session);
       const resultError = getResultError(result);
       entry = resultError
         ? { index, method, success: false, error: resultError }
@@ -1940,7 +1951,6 @@ async function createAgentTab(session, mode, url, cookieStoreId) {
       : await createTabInAgentWindow(session, tabUrl, cookieStoreId);
   session.tabId = tab.id;
   session.tabGone = false;
-  markAgentTab(tab.id);
 
   return tab;
 }
