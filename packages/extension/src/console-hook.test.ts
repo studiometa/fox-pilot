@@ -86,6 +86,28 @@ describe('console hook', () => {
     expect(hook.original.warn).toHaveBeenCalledWith('careful', 3);
   });
 
+  it('calls the original method without giving it an array of the content script', () => {
+    // In Firefox, the page cannot read an array of the content script:
+    // original.apply(console, args) throws in the page
+    hook.original.log.apply = () => {
+      throw new Error("Permission denied to access property 'length'");
+    };
+
+    expect(() => hook.pageConsole.log!('hello', 42)).not.toThrow();
+    expect(hook.original.log).toHaveBeenCalledWith('hello', 42);
+    expect(hook.original.log.mock.contexts[0]).toBe(hook.pageConsole);
+  });
+
+  it('never throws into the page', () => {
+    hook.original.error.mockImplementation(() => {
+      throw new Error('broken console');
+    });
+
+    expect(() => hook.pageConsole.error!('oops')).not.toThrow();
+    hook.flush();
+    expect(hook.sentEntries()[0]).toMatchObject({ level: 'error', text: 'oops' });
+  });
+
   it('sends console messages to the background script in one batch', () => {
     hook.pageConsole.log!('hello', 'world');
     hook.pageConsole.error!('failed:', { code: 42 });

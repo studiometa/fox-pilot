@@ -146,6 +146,33 @@
   const pageWindow = waive(window);
   const pageConsole = pageWindow.console;
 
+  /**
+   * Call the original console method of the page. `original.apply(console,
+   * args)` gives an array of the content script to the page, and the page
+   * cannot read it ("Permission denied to access property 'length'"): pass
+   * the arguments one by one, or else as an array cloned into the page. Never
+   * throw into the page.
+   * @param {Function} original
+   * @param {any[]} args
+   * @returns {any}
+   */
+  function callOriginal(original, args) {
+    try {
+      return Reflect.apply(Function.prototype.call, original, [pageConsole, ...args]);
+    } catch {
+      // Try again with a copy of the arguments in the page
+    }
+    try {
+      if (typeof cloneInto === 'function') {
+        const pageArgs = cloneInto(args, pageWindow, { cloneFunctions: true, wrapReflectors: true });
+        return original.apply(pageConsole, pageArgs);
+      }
+    } catch {
+      // Ignore: the message is lost, but the page goes on
+    }
+    return;
+  }
+
   if (pageConsole && typeof exportFunction === 'function') {
     for (const level of LEVELS) {
       const original = pageConsole[level];
@@ -164,7 +191,7 @@
           } catch {
             // Never break the page console
           }
-          return original.apply(pageConsole, args);
+          return callOriginal(original, args);
         },
         pageConsole,
         { defineAs: level }
