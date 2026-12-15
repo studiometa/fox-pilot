@@ -14,7 +14,11 @@ function createFakeClient() {
     disconnect: vi.fn(),
     isConnected: vi.fn(() => true),
     navigate: vi.fn(async (_url: string, _options?: object) => ({ success: true, tabId: 7 })),
-    snapshot: vi.fn(async (_options?: object) => ({ tree: {}, text: '- button "Submit" [ref=@e1]', refCount: 1 })),
+    snapshot: vi.fn(async (_options?: object) => ({
+      tree: {},
+      text: '- button "Submit" [ref=@e1]',
+      refCount: 1,
+    })),
     click: vi.fn(async (_selector: string, _options?: object) => ({ success: true })),
     fill: vi.fn(async (_selector: string, _text: string, _options?: object) => ({ success: true })),
     check: vi.fn(async () => ({ success: true, checked: true })),
@@ -93,8 +97,14 @@ describe('MCP server', () => {
     const { client } = await connect(fake);
 
     await client.callTool({ name: 'browser_navigate', arguments: { url: 'example.com' } });
-    await client.callTool({ name: 'browser_navigate', arguments: { url: 'localhost:3000', tabId: 3 } });
-    await client.callTool({ name: 'browser_navigate', arguments: { url: 'http://localhost:3000' } });
+    await client.callTool({
+      name: 'browser_navigate',
+      arguments: { url: 'localhost:3000', tabId: 3 },
+    });
+    await client.callTool({
+      name: 'browser_navigate',
+      arguments: { url: 'http://localhost:3000' },
+    });
 
     expect(fake.navigate.mock.calls.map((call) => call[0])).toEqual([
       'https://example.com',
@@ -106,7 +116,10 @@ describe('MCP server', () => {
 
   it('returns the snapshot as text', async () => {
     const { client } = await connect(fake);
-    const result = await client.callTool({ name: 'browser_snapshot', arguments: { interactive: true } });
+    const result = await client.callTool({
+      name: 'browser_snapshot',
+      arguments: { interactive: true },
+    });
 
     expect(text(result)).toBe('- button "Submit" [ref=@e1]');
     expect(fake.snapshot).toHaveBeenCalledWith({ interactive: true });
@@ -116,7 +129,9 @@ describe('MCP server', () => {
     const { client } = await connect(fake);
     const result = await client.callTool({ name: 'browser_screenshot', arguments: {} });
 
-    expect(result.content).toEqual([{ type: 'image', mimeType: 'image/png', data: 'iVBORw0KGgo=' }]);
+    expect(result.content).toEqual([
+      { type: 'image', mimeType: 'image/png', data: 'iVBORw0KGgo=' },
+    ]);
   });
 
   it('returns the URL and title with browser_page_info', async () => {
@@ -134,10 +149,17 @@ describe('MCP server', () => {
       arguments: { by: 'role', value: 'button', name: 'Submit' },
     });
     await client.callTool({ name: 'browser_set_checked', arguments: { selector: '#a' } });
-    await client.callTool({ name: 'browser_set_checked', arguments: { selector: '#b', checked: false } });
+    await client.callTool({
+      name: 'browser_set_checked',
+      arguments: { selector: '#b', checked: false },
+    });
 
     expect(JSON.parse(text(found)).ref).toBe('@e4');
-    expect(fake.findByRole).toHaveBeenCalledWith('button', { name: 'Submit', index: undefined, tabId: undefined });
+    expect(fake.findByRole).toHaveBeenCalledWith('button', {
+      name: 'Submit',
+      index: undefined,
+      tabId: undefined,
+    });
     expect(fake.check).toHaveBeenCalledWith('#a', { tabId: undefined });
     expect(fake.uncheck).toHaveBeenCalledWith('#b', { tabId: undefined });
   });
@@ -146,7 +168,10 @@ describe('MCP server', () => {
     const { client } = await connect(fake);
 
     const none = await client.callTool({ name: 'browser_wait_for', arguments: {} });
-    const both = await client.callTool({ name: 'browser_wait_for', arguments: { text: 'a', ms: 10 } });
+    const both = await client.callTool({
+      name: 'browser_wait_for',
+      arguments: { text: 'a', ms: 10 },
+    });
     const ok = await client.callTool({ name: 'browser_wait_for', arguments: { text: 'Welcome' } });
 
     expect(none.isError).toBe(true);
@@ -156,7 +181,9 @@ describe('MCP server', () => {
   });
 
   it('reports the errors that a command returns in its result', async () => {
-    fake.click.mockResolvedValueOnce({ error: { code: 'ELEMENT_NOT_FOUND', message: 'Element not found: @e9' } } as never);
+    fake.click.mockResolvedValueOnce({
+      error: { code: 'ELEMENT_NOT_FOUND', message: 'Element not found: @e9' },
+    } as never);
     const { client } = await connect(fake);
 
     const result = await client.callTool({ name: 'browser_click', arguments: { selector: '@e9' } });
@@ -166,10 +193,15 @@ describe('MCP server', () => {
   });
 
   it('reports thrown errors with their code', async () => {
-    fake.click.mockRejectedValueOnce(Object.assign(new Error('Tab not found: 5'), { code: 'TAB_NOT_FOUND' }));
+    fake.click.mockRejectedValueOnce(
+      Object.assign(new Error('Tab not found: 5'), { code: 'TAB_NOT_FOUND' }),
+    );
     const { client } = await connect(fake);
 
-    const result = await client.callTool({ name: 'browser_click', arguments: { selector: '#a', tabId: 5 } });
+    const result = await client.callTool({
+      name: 'browser_click',
+      arguments: { selector: '#a', tabId: 5 },
+    });
 
     expect(result.isError).toBe(true);
     expect(text(result)).toBe('Tab not found: 5 (TAB_NOT_FOUND)');
@@ -209,9 +241,15 @@ describe('MCP server', () => {
 
   it('runs a batch and marks it as an error when a command fails', async () => {
     const { client } = await connect(fake);
-    const commands = [{ method: 'navigate', params: { url: 'https://example.com' } }, { method: 'getTitle' }];
+    const commands = [
+      { method: 'navigate', params: { url: 'https://example.com' } },
+      { method: 'getTitle' },
+    ];
 
-    const result = await client.callTool({ name: 'browser_batch', arguments: { commands, stopOnError: true } });
+    const result = await client.callTool({
+      name: 'browser_batch',
+      arguments: { commands, stopOnError: true },
+    });
 
     expect(fake.batch).toHaveBeenCalledWith(commands, { stopOnError: true, tabId: undefined });
     expect(result.isError).toBe(true);
@@ -222,8 +260,12 @@ describe('getResultError', () => {
   it('reads the error of a result', () => {
     expect(getResultError({ success: true })).toBeNull();
     expect(getResultError(null)).toBeNull();
-    expect(getResultError({ error: 'Upload needs user interaction' })).toBe('Upload needs user interaction');
+    expect(getResultError({ error: 'Upload needs user interaction' })).toBe(
+      'Upload needs user interaction',
+    );
     expect(getResultError({ error: { message: 'Boom' } })).toBe('Boom');
-    expect(getResultError({ error: { code: 'TIMEOUT', message: 'Too slow' } })).toBe('Too slow (TIMEOUT)');
+    expect(getResultError({ error: { code: 'TIMEOUT', message: 'Too slow' } })).toBe(
+      'Too slow (TIMEOUT)',
+    );
   });
 });

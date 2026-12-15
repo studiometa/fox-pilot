@@ -197,14 +197,19 @@ export function parseDomainList(value: string): string[] {
  */
 export function parsePolicy(value: string): ActionPolicy {
   const policy: ActionPolicy = {};
-  for (const entry of value.split(',').map((part) => part.trim()).filter(Boolean)) {
+  for (const entry of value
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean)) {
     const [action, decision] = entry.split('=').map((part) => part.trim());
     if (!action || !(POLICY_ACTIONS as readonly string[]).includes(action)) {
-      throw new Error(`Invalid policy action: ${String(action)}. Use one of: ${POLICY_ACTIONS.join(', ')}`);
+      throw new Error(
+        `Invalid policy action: ${String(action)}. Use one of: ${POLICY_ACTIONS.join(', ')}`,
+      );
     }
     if (!decision || !(POLICY_DECISIONS as readonly string[]).includes(decision)) {
       throw new Error(
-        `Invalid policy for ${action}: ${String(decision)}. Use one of: ${POLICY_DECISIONS.join(', ')}`
+        `Invalid policy for ${action}: ${String(decision)}. Use one of: ${POLICY_DECISIONS.join(', ')}`,
       );
     }
     policy[action as PolicyAction] = decision as PolicyDecision;
@@ -225,7 +230,7 @@ function validatePolicy(policy: ActionPolicy): ActionPolicy {
     }
     if (!(POLICY_DECISIONS as readonly string[]).includes(decision)) {
       throw new Error(
-        `Invalid policy for ${action}: ${String(decision)}. Use one of: ${POLICY_DECISIONS.join(', ')}`
+        `Invalid policy for ${action}: ${String(decision)}. Use one of: ${POLICY_DECISIONS.join(', ')}`,
       );
     }
   }
@@ -238,13 +243,17 @@ function validatePolicy(policy: ActionPolicy): ActionPolicy {
  * - `FOX_PILOT_CONTENT_BOUNDARIES`: `1` or `true`
  * - `FOX_PILOT_POLICY`: `evaluate=deny,upload=confirm,newDomain=confirm`
  */
-export function getSecurityOptionsFromEnv(env: Record<string, string | undefined> = process.env): SecurityOptions {
+export function getSecurityOptionsFromEnv(
+  env: Record<string, string | undefined> = process.env,
+): SecurityOptions {
   const options: SecurityOptions = {};
   if (env.FOX_PILOT_ALLOWED_DOMAINS) {
     options.allowedDomains = parseDomainList(env.FOX_PILOT_ALLOWED_DOMAINS);
   }
   if (env.FOX_PILOT_CONTENT_BOUNDARIES) {
-    options.contentBoundaries = ['1', 'true', 'yes', 'on'].includes(env.FOX_PILOT_CONTENT_BOUNDARIES.toLowerCase());
+    options.contentBoundaries = ['1', 'true', 'yes', 'on'].includes(
+      env.FOX_PILOT_CONTENT_BOUNDARIES.toLowerCase(),
+    );
   }
   if (env.FOX_PILOT_POLICY) {
     options.policy = parsePolicy(env.FOX_PILOT_POLICY);
@@ -373,7 +382,12 @@ export type ActionErrorCode =
  */
 export type WaitUntil = 'load' | 'domcontentloaded' | 'commit' | 'none';
 
-export const WAIT_UNTIL_VALUES: readonly WaitUntil[] = ['load', 'domcontentloaded', 'commit', 'none'];
+export const WAIT_UNTIL_VALUES: readonly WaitUntil[] = [
+  'load',
+  'domcontentloaded',
+  'commit',
+  'none',
+];
 
 /**
  * Load states for waitForLoadState(). `networkidle` waits until the page
@@ -389,7 +403,12 @@ export const LOAD_STATES: readonly LoadState[] = ['load', 'domcontentloaded', 'n
  */
 export type SelectorState = 'visible' | 'hidden' | 'attached' | 'detached';
 
-export const SELECTOR_STATES: readonly SelectorState[] = ['visible', 'hidden', 'attached', 'detached'];
+export const SELECTOR_STATES: readonly SelectorState[] = [
+  'visible',
+  'hidden',
+  'attached',
+  'detached',
+];
 
 export interface NavigationOptions extends TabTargetOptions {
   /** When the command returns (default: `load`) */
@@ -451,15 +470,22 @@ export function getRequestTimeout(params: object = {}): number {
  * the default time. A batch can take the sum of the times of its commands.
  */
 function getCommandDuration(params: object): number {
-  const { timeout, ms, commands } = params as { timeout?: unknown; ms?: unknown; commands?: unknown };
+  const { timeout, ms, commands } = params as {
+    timeout?: unknown;
+    ms?: unknown;
+    commands?: unknown;
+  };
   if (Array.isArray(commands)) {
     return commands.reduce<number>((total, command) => {
       const commandParams = (command as { params?: unknown } | null)?.params;
-      return total + getCommandDuration(commandParams && typeof commandParams === 'object' ? commandParams : {});
+      return (
+        total +
+        getCommandDuration(commandParams && typeof commandParams === 'object' ? commandParams : {})
+      );
     }, 0);
   }
   const durations = [timeout, ms].filter(
-    (value): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0
+    (value): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0,
   );
   return durations.length ? Math.max(...durations) : DEFAULT_REQUEST_TIMEOUT;
 }
@@ -715,7 +741,7 @@ export class FoxPilotClient {
     if (!token) {
       throw new Error(
         'No authentication token found. ' +
-        'Set FOX_PILOT_TOKEN environment variable or run `fox-pilot install` to generate one.'
+          'Set FOX_PILOT_TOKEN environment variable or run `fox-pilot install` to generate one.',
       );
     }
     this.token = token;
@@ -753,7 +779,6 @@ export class FoxPilotClient {
    */
   getSession(): string | null {
     return this.session;
-
   }
 
   /**
@@ -894,7 +919,12 @@ export class FoxPilotClient {
     if (method === 'auth') {
       return params;
     }
-    const defaults: { tabMode?: TabMode; tabId?: number; container?: ContainerOption; frameId?: number } & SecurityOptions = {};
+    const defaults: {
+      tabMode?: TabMode;
+      tabId?: number;
+      container?: ContainerOption;
+      frameId?: number;
+    } & SecurityOptions = {};
 
     if (this.tabMode !== undefined) {
       defaults.tabMode = this.tabMode;
@@ -1070,7 +1100,10 @@ export class FoxPilotClient {
    * Select the frame that content script commands use in the tab (0: main
    * frame). The extension resets the selection when the main frame navigates.
    */
-  async selectFrame(frameId: number, options: Omit<TabTargetOptions, 'frameId'> = {}): Promise<{ success: boolean; tabId: number; frameId: number; url?: string }> {
+  async selectFrame(
+    frameId: number,
+    options: Omit<TabTargetOptions, 'frameId'> = {},
+  ): Promise<{ success: boolean; tabId: number; frameId: number; url?: string }> {
     return this.send('selectFrame', { ...options, frameId });
   }
 
@@ -1086,7 +1119,10 @@ export class FoxPilotClient {
   // DOM Interaction
   // ===========================================================================
 
-  async query(selector: string, options: TabTargetOptions = {}): Promise<{ count: number; elements: unknown[] }> {
+  async query(
+    selector: string,
+    options: TabTargetOptions = {},
+  ): Promise<{ count: number; elements: unknown[] }> {
     return this.send('query', { selector, ...options });
   }
 
@@ -1114,30 +1150,52 @@ export class FoxPilotClient {
     return this.send('fill', { selector, text, ...options });
   }
 
-  async press(key: string, selector: string | null = null, options: TabTargetOptions & ObserveOptions = {}): Promise<ActionResult> {
+  async press(
+    key: string,
+    selector: string | null = null,
+    options: TabTargetOptions & ObserveOptions = {},
+  ): Promise<ActionResult> {
     return this.send('press', { key, selector, ...options });
   }
 
   /**
    * Select an option by value, or by visible text when no option has this value
    */
-  async select(selector: string, value: string, options: ActionOptions = {}): Promise<ActionResult & { selectedValue: string; selectedText: string }> {
+  async select(
+    selector: string,
+    value: string,
+    options: ActionOptions = {},
+  ): Promise<ActionResult & { selectedValue: string; selectedText: string }> {
     return this.send('select', { selector, value, ...options });
   }
 
-  async check(selector: string, options: ActionOptions = {}): Promise<ActionResult & { checked: boolean }> {
+  async check(
+    selector: string,
+    options: ActionOptions = {},
+  ): Promise<ActionResult & { checked: boolean }> {
     return this.send('check', { selector, ...options });
   }
 
-  async uncheck(selector: string, options: ActionOptions = {}): Promise<ActionResult & { checked: boolean }> {
+  async uncheck(
+    selector: string,
+    options: ActionOptions = {},
+  ): Promise<ActionResult & { checked: boolean }> {
     return this.send('uncheck', { selector, ...options });
   }
 
-  async getAttribute(selector: string, attribute: string, options: TabTargetOptions = {}): Promise<{ value: string | null }> {
+  async getAttribute(
+    selector: string,
+    attribute: string,
+    options: TabTargetOptions = {},
+  ): Promise<{ value: string | null }> {
     return this.send('getAttribute', { selector, attribute, ...options });
   }
 
-  async getProperty(selector: string, property: string, options: TabTargetOptions = {}): Promise<{ value: unknown }> {
+  async getProperty(
+    selector: string,
+    property: string,
+    options: TabTargetOptions = {},
+  ): Promise<{ value: unknown }> {
     return this.send('getProperty', { selector, property, ...options });
   }
 
@@ -1178,19 +1236,37 @@ export class FoxPilotClient {
   // Semantic Locators
   // ===========================================================================
 
-  async findByRole(role: string, options: FindByRoleOptions = {}): Promise<{ ref: string; role: string; name: string; count: number }> {
+  async findByRole(
+    role: string,
+    options: FindByRoleOptions = {},
+  ): Promise<{ ref: string; role: string; name: string; count: number }> {
     return this.send('findByRole', { role, ...options });
   }
 
-  async findByLabel(label: string, options: FindByLabelOptions = {}): Promise<{ ref: string; tagName: string; type: string | null; count: number }> {
+  async findByLabel(
+    label: string,
+    options: FindByLabelOptions = {},
+  ): Promise<{ ref: string; tagName: string; type: string | null; count: number }> {
     return this.send('findByLabel', { label, ...options });
   }
 
-  async findByText(text: string, options: FindByTextOptions = {}): Promise<{ ref: string; tagName: string; text: string; count: number }> {
+  async findByText(
+    text: string,
+    options: FindByTextOptions = {},
+  ): Promise<{ ref: string; tagName: string; text: string; count: number }> {
     return this.send('findByText', { text, ...options });
   }
 
-  async findByPlaceholder(placeholder: string, options: FindByPlaceholderOptions = {}): Promise<{ ref: string; tagName: string; type: string | null; placeholder: string; count: number }> {
+  async findByPlaceholder(
+    placeholder: string,
+    options: FindByPlaceholderOptions = {},
+  ): Promise<{
+    ref: string;
+    tagName: string;
+    type: string | null;
+    placeholder: string;
+    count: number;
+  }> {
     return this.send('findByPlaceholder', { placeholder, ...options });
   }
 
@@ -1198,11 +1274,17 @@ export class FoxPilotClient {
   // Data Extraction
   // ===========================================================================
 
-  async getHTML(selector?: string, options: TabTargetOptions = {}): Promise<{ html: string; contentNonce?: string }> {
+  async getHTML(
+    selector?: string,
+    options: TabTargetOptions = {},
+  ): Promise<{ html: string; contentNonce?: string }> {
     return this.send('getHTML', { selector, ...options });
   }
 
-  async getText(selector?: string, options: TabTargetOptions = {}): Promise<{ text: string; contentNonce?: string }> {
+  async getText(
+    selector?: string,
+    options: TabTargetOptions = {},
+  ): Promise<{ text: string; contentNonce?: string }> {
     return this.send('getText', { selector, ...options });
   }
 
@@ -1227,7 +1309,9 @@ export class FoxPilotClient {
    * the messages of this frame. `dropped` counts the messages removed
    * because the buffer was full.
    */
-  async getConsole(options: ConsoleOptions = {}): Promise<{ tabId: number; messages: ConsoleMessage[]; dropped: number }> {
+  async getConsole(
+    options: ConsoleOptions = {},
+  ): Promise<{ tabId: number; messages: ConsoleMessage[]; dropped: number }> {
     return this.send('getConsole', options);
   }
 
@@ -1235,7 +1319,9 @@ export class FoxPilotClient {
    * Get the uncaught errors and unhandled promise rejections of the tab,
    * oldest first.
    */
-  async getErrors(options: ErrorsOptions = {}): Promise<{ tabId: number; errors: PageError[]; dropped: number }> {
+  async getErrors(
+    options: ErrorsOptions = {},
+  ): Promise<{ tabId: number; errors: PageError[]; dropped: number }> {
     return this.send('getErrors', options);
   }
 
@@ -1247,7 +1333,10 @@ export class FoxPilotClient {
    * Run JavaScript in the page. With content boundaries on, `result` is a
    * string: the JSON of the value, wrapped in boundary markers.
    */
-  async evaluate<T = unknown>(code: string, options: TabTargetOptions = {}): Promise<{ result: T; contentNonce?: string } | { error: { code: string; message: string } }> {
+  async evaluate<T = unknown>(
+    code: string,
+    options: TabTargetOptions = {},
+  ): Promise<{ result: T; contentNonce?: string } | { error: { code: string; message: string } }> {
     return this.send('evaluate', { code, ...options });
   }
 
@@ -1259,7 +1348,11 @@ export class FoxPilotClient {
    * Wait for an element state (default: `visible`). For `visible` and
    * `attached`, the result has a ref to the element.
    */
-  async waitForSelector(selector: string, timeout = 30000, options: WaitForSelectorOptions = {}): Promise<{ success: boolean; state: SelectorState; ref?: string; element?: unknown }> {
+  async waitForSelector(
+    selector: string,
+    timeout = 30000,
+    options: WaitForSelectorOptions = {},
+  ): Promise<{ success: boolean; state: SelectorState; ref?: string; element?: unknown }> {
     return this.send('waitForSelector', { selector, timeout, ...options });
   }
 
@@ -1268,14 +1361,20 @@ export class FoxPilotClient {
    * Patterns: a glob (`**\/dashboard`, `*` does not match `/`), a RegExp,
    * or a part of the URL.
    */
-  async waitForUrl(pattern: string | RegExp, options: WaitForUrlOptions = {}): Promise<{ success: boolean; url: string }> {
+  async waitForUrl(
+    pattern: string | RegExp,
+    options: WaitForUrlOptions = {},
+  ): Promise<{ success: boolean; url: string }> {
     return this.send('waitForUrl', { url: serializeUrlPattern(pattern), ...options });
   }
 
   /**
    * Wait until the page reaches a load state (default: `load`)
    */
-  async waitForLoadState(state: LoadState = 'load', options: WaitForLoadStateOptions = {}): Promise<{ success: boolean; state: LoadState }> {
+  async waitForLoadState(
+    state: LoadState = 'load',
+    options: WaitForLoadStateOptions = {},
+  ): Promise<{ success: boolean; state: LoadState }> {
     return this.send('waitForLoadState', { state, ...options });
   }
 
@@ -1284,11 +1383,18 @@ export class FoxPilotClient {
    * expression (`document.querySelector('.done')`), a function, or a
    * function body with `return`. The result has the value of the condition.
    */
-  async waitForFunction<T = unknown>(code: string, options: WaitForFunctionOptions = {}): Promise<{ success: boolean; value: T }> {
+  async waitForFunction<T = unknown>(
+    code: string,
+    options: WaitForFunctionOptions = {},
+  ): Promise<{ success: boolean; value: T }> {
     return this.send('waitForFunction', { code, ...options });
   }
 
-  async waitForText(text: string, timeout = 30000, options: TabTargetOptions = {}): Promise<{ success: boolean; found: boolean }> {
+  async waitForText(
+    text: string,
+    timeout = 30000,
+    options: TabTargetOptions = {},
+  ): Promise<{ success: boolean; found: boolean }> {
     return this.send('waitForText', { text, timeout, ...options });
   }
 
@@ -1320,7 +1426,9 @@ export class FoxPilotClient {
     }
     for (const [index, command] of commands.entries()) {
       if (!command || typeof command.method !== 'string' || command.method === '') {
-        throw new Error(`Invalid batch command at index ${index}: "method" must be a non-empty string`);
+        throw new Error(
+          `Invalid batch command at index ${index}: "method" must be a non-empty string`,
+        );
       }
     }
     return this.send('batch', { commands, ...options });

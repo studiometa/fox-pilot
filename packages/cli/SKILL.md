@@ -337,28 +337,28 @@ fox-pilot snapshot -i
 
 ## Options
 
-| Option             | Description               |
-| ------------------ | ------------------------- |
-| `--json`           | JSON output (for parsing) |
-| `--tab-mode <mode>`| `window` or `group` (agent tab) |
-| `--tab-id <id>`    | Target this tab, not the agent tab |
-| `--session <name>` | Session name (own agent tab) |
-| `--endpoint <url>` | Native host on another machine, for example `ws://my-laptop.example-tailnet.ts.net:9222` (or `FOX_PILOT_URL`) |
-| `--force`          | Skip the actionability checks |
-| `--timeout <ms>`   | Time limit: actions (default 2000), navigations and waits (default 30000) |
-| `--wait-until <e>` | Navigation: `load`, `domcontentloaded`, `commit`, `none` |
-| `--container <name>` | Container of the agent tab (`default`, `temporary`, a name or a cookie store ID) |
-| `-f, --full`       | Full page screenshot      |
-| `-i, --interactive`| Interactive elements only |
-| `-c, --compact`    | Compact snapshot          |
-| `-d, --depth <n>`  | Limit snapshot depth      |
-| `-s, --scope <sel>`| Scope snapshot to selector|
-| `--frame <id>`     | Run command in this frame |
-| `--level <levels>` | Console levels (comma list)|
-| `--clear`          | Clear console or errors   |
-| `--allowed-domains <list>` | Only allow these domains |
-| `--content-boundaries` | Wrap page content in markers |
-| `--policy <rules>` | `evaluate=confirm,upload=deny,newDomain=confirm` |
+| Option                     | Description                                                                                                   |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `--json`                   | JSON output (for parsing)                                                                                     |
+| `--tab-mode <mode>`        | `window` or `group` (agent tab)                                                                               |
+| `--tab-id <id>`            | Target this tab, not the agent tab                                                                            |
+| `--session <name>`         | Session name (own agent tab)                                                                                  |
+| `--endpoint <url>`         | Native host on another machine, for example `ws://my-laptop.example-tailnet.ts.net:9222` (or `FOX_PILOT_URL`) |
+| `--force`                  | Skip the actionability checks                                                                                 |
+| `--timeout <ms>`           | Time limit: actions (default 2000), navigations and waits (default 30000)                                     |
+| `--wait-until <e>`         | Navigation: `load`, `domcontentloaded`, `commit`, `none`                                                      |
+| `--container <name>`       | Container of the agent tab (`default`, `temporary`, a name or a cookie store ID)                              |
+| `-f, --full`               | Full page screenshot                                                                                          |
+| `-i, --interactive`        | Interactive elements only                                                                                     |
+| `-c, --compact`            | Compact snapshot                                                                                              |
+| `-d, --depth <n>`          | Limit snapshot depth                                                                                          |
+| `-s, --scope <sel>`        | Scope snapshot to selector                                                                                    |
+| `--frame <id>`             | Run command in this frame                                                                                     |
+| `--level <levels>`         | Console levels (comma list)                                                                                   |
+| `--clear`                  | Clear console or errors                                                                                       |
+| `--allowed-domains <list>` | Only allow these domains                                                                                      |
+| `--content-boundaries`     | Wrap page content in markers                                                                                  |
+| `--policy <rules>`         | `evaluate=confirm,upload=deny,newDomain=confirm`                                                              |
 
 ## Tips
 

@@ -133,7 +133,17 @@ class FakeElement {
 
   getBoundingClientRect() {
     const { left, top, width, height } = this.rect;
-    return { left, top, width, height, x: left, y: top, right: left + width, bottom: top + height, toJSON: () => this.rect };
+    return {
+      left,
+      top,
+      width,
+      height,
+      x: left,
+      y: top,
+      right: left + width,
+      bottom: top + height,
+      toJSON: () => this.rect,
+    };
   }
 
   matches(selector: string): boolean {
@@ -199,7 +209,9 @@ class FakeElement {
         return;
       }
       if (node instanceof FakeLabel && node.control && node.control !== this) {
-        node.control.dispatchEvent(new FakeMouseEvent('click', { bubbles: true, cancelable: true }));
+        node.control.dispatchEvent(
+          new FakeMouseEvent('click', { bubbles: true, cancelable: true }),
+        );
         return;
       }
       node = node.parentNode;
@@ -270,7 +282,9 @@ class FakeInput extends FakeElement {
   }
 
   get labels(): FakeLabel[] {
-    return this.doc.all().filter((el): el is FakeLabel => el instanceof FakeLabel && el.control === this);
+    return this.doc
+      .all()
+      .filter((el): el is FakeLabel => el instanceof FakeLabel && el.control === this);
   }
 }
 
@@ -413,7 +427,9 @@ class FakeDocument {
   elementFromPoint(x: number, y: number) {
     const hits = this.all().filter((el) => {
       const r = el.getBoundingClientRect();
-      return el.style.display !== 'none' && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+      return (
+        el.style.display !== 'none' && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom
+      );
     });
     return hits.at(-1) ?? null;
   }
@@ -454,7 +470,9 @@ const POINTER_TYPES = [
  */
 function loadContent() {
   const doc = new FakeDocument();
-  let listener: ((message: unknown, sender: unknown, sendResponse: (r: any) => void) => void) | null = null;
+  let listener:
+    | ((message: unknown, sender: unknown, sendResponse: (r: any) => void) => void)
+    | null = null;
 
   const windowListeners: Record<string, Array<() => void>> = {};
   const window: Record<string, any> = {
@@ -551,7 +569,13 @@ describe('content script actions', () => {
 
       const click = doc.events.find((e) => e.type === 'click')!.event;
       expect(click).toBeInstanceOf(FakeMouseEvent);
-      expect(click).toMatchObject({ clientX: 60, clientY: 20, button: 0, detail: 1, bubbles: true });
+      expect(click).toMatchObject({
+        clientX: 60,
+        clientY: 20,
+        button: 0,
+        detail: 1,
+        bubbles: true,
+      });
       const pointerdown = doc.events.find((e) => e.type === 'pointerdown')!.event;
       expect(pointerdown).toBeInstanceOf(FakePointerEvent);
       expect(pointerdown).toMatchObject({ pointerType: 'mouse', isPrimary: true, buttons: 1 });
@@ -587,11 +611,16 @@ describe('content script actions', () => {
     it('scrolls the element into view when it is outside of the viewport', async () => {
       const button = doc.add('#far', new FakeElement(doc, 'button'));
       button.rect = { left: 10, top: 2000, width: 100, height: 20 };
-      button.onScrollIntoView = () => (button.rect = { left: 10, top: 390, width: 100, height: 20 });
+      button.onScrollIntoView = () =>
+        (button.rect = { left: 10, top: 390, width: 100, height: 20 });
 
       await env.run('click', { selector: '#far' });
 
-      expect(button.scrolledWith).toEqual({ block: 'center', inline: 'center', behavior: 'instant' });
+      expect(button.scrolledWith).toEqual({
+        block: 'center',
+        inline: 'center',
+        behavior: 'instant',
+      });
       expect(doc.events.find((e) => e.type === 'click')!.event.clientY).toBe(400);
     });
 
@@ -626,9 +655,11 @@ describe('content script actions', () => {
       const button = doc.add('#disabled', new FakeElement(doc, 'button'));
       button.disabled = true;
 
-      await expect(env.run('click', { selector: '#disabled', timeout: 100 })).rejects.toMatchObject({
-        code: 'ELEMENT_DISABLED',
-      });
+      await expect(env.run('click', { selector: '#disabled', timeout: 100 })).rejects.toMatchObject(
+        {
+          code: 'ELEMENT_DISABLED',
+        },
+      );
     });
 
     it('fails with ELEMENT_DISABLED for aria-disabled="true"', async () => {
@@ -743,9 +774,11 @@ describe('content script actions', () => {
       doc.add('#div', new FakeElement(doc, 'div'));
 
       for (const selector of ['#checkbox', '#button', '#div']) {
-        await expect(env.run('fill', { selector, text: 'x', timeout: 5000 })).rejects.toMatchObject({
-          code: 'NOT_EDITABLE',
-        });
+        await expect(env.run('fill', { selector, text: 'x', timeout: 5000 })).rejects.toMatchObject(
+          {
+            code: 'NOT_EDITABLE',
+          },
+        );
       }
     });
 
@@ -770,7 +803,9 @@ describe('content script actions', () => {
       const input = doc.add('#off', new FakeInput(doc));
       input.disabled = true;
 
-      await expect(env.run('fill', { selector: '#off', text: 'x', timeout: 0 })).rejects.toMatchObject({
+      await expect(
+        env.run('fill', { selector: '#off', text: 'x', timeout: 0 }),
+      ).rejects.toMatchObject({
         code: 'ELEMENT_DISABLED',
       });
     });
@@ -788,8 +823,16 @@ describe('content script actions', () => {
       expect(doc.nativeValueSets).toEqual(['foxa', 'foxab']);
       const keyboard = ['keydown', 'keypress', 'beforeinput', 'input', 'keyup', 'change'];
       expect(doc.eventTypes(keyboard)).toEqual([
-        'keydown', 'keypress', 'beforeinput', 'input', 'keyup',
-        'keydown', 'keypress', 'beforeinput', 'input', 'keyup',
+        'keydown',
+        'keypress',
+        'beforeinput',
+        'input',
+        'keyup',
+        'keydown',
+        'keypress',
+        'beforeinput',
+        'input',
+        'keyup',
         'change',
       ]);
     });
@@ -827,7 +870,7 @@ describe('content script actions', () => {
           new FakeOption(doc, 'fr', 'France'),
           new FakeOption(doc, 'de', 'Germany'),
           new FakeOption(doc, 'xx', 'Closed', true),
-        ])
+        ]),
       );
     });
 
@@ -925,7 +968,10 @@ describe('content script actions', () => {
     });
 
     it('checks an ARIA checkbox', async () => {
-      const toggle = doc.add('#switch', new FakeElement(doc, 'div', { role: 'switch', 'aria-checked': 'false' }));
+      const toggle = doc.add(
+        '#switch',
+        new FakeElement(doc, 'div', { role: 'switch', 'aria-checked': 'false' }),
+      );
       toggle.addEventListener('click', () => toggle.setAttribute('aria-checked', 'true'));
 
       const result = await env.run('check', { selector: '#switch' });
@@ -968,7 +1014,12 @@ describe('content script actions', () => {
       await env.run('hover', { selector: '#menu' });
 
       expect(doc.eventTypes()).toEqual([
-        'pointerover', 'pointerenter', 'mouseover', 'mouseenter', 'pointermove', 'mousemove',
+        'pointerover',
+        'pointerenter',
+        'mouseover',
+        'mouseenter',
+        'pointermove',
+        'mousemove',
       ]);
       const enter = doc.events.find((e) => e.type === 'mouseenter')!.event;
       expect(enter.bubbles).toBe(false);
@@ -1008,7 +1059,11 @@ describe('content script actions', () => {
 
       const result = await env.run('waitForSelector', { selector: '#result', timeout: 2000 });
 
-      expect(result).toMatchObject({ success: true, state: 'visible', element: { tagName: 'div', id: 'result' } });
+      expect(result).toMatchObject({
+        success: true,
+        state: 'visible',
+        element: { tagName: 'div', id: 'result' },
+      });
       expect(result.ref).toMatch(/^@e\d+$/);
     });
 
@@ -1016,15 +1071,21 @@ describe('content script actions', () => {
       const spinner = doc.add('.spinner', new FakeElement(doc, 'div'));
       setTimeout(() => (spinner.style.visibility = 'hidden'), 150);
 
-      await expect(env.run('waitForSelector', { selector: '.spinner', state: 'hidden', timeout: 2000 })).resolves.toEqual({
+      await expect(
+        env.run('waitForSelector', { selector: '.spinner', state: 'hidden', timeout: 2000 }),
+      ).resolves.toEqual({
         success: true,
         state: 'hidden',
       });
     });
 
     it('counts a missing element as hidden and detached', async () => {
-      await expect(env.run('waitForSelector', { selector: '#none', state: 'hidden', timeout: 0 })).resolves.toMatchObject({ success: true });
-      await expect(env.run('waitForSelector', { selector: '#none', state: 'detached', timeout: 0 })).resolves.toMatchObject({ success: true });
+      await expect(
+        env.run('waitForSelector', { selector: '#none', state: 'hidden', timeout: 0 }),
+      ).resolves.toMatchObject({ success: true });
+      await expect(
+        env.run('waitForSelector', { selector: '#none', state: 'detached', timeout: 0 }),
+      ).resolves.toMatchObject({ success: true });
     });
 
     it('waits until the element is attached, even when it is hidden', async () => {
@@ -1033,7 +1094,11 @@ describe('content script actions', () => {
         element.style.display = 'none';
       }, 150);
 
-      const result = await env.run('waitForSelector', { selector: '#late', state: 'attached', timeout: 2000 });
+      const result = await env.run('waitForSelector', {
+        selector: '#late',
+        state: 'attached',
+        timeout: 2000,
+      });
 
       expect(result).toMatchObject({ success: true, state: 'attached' });
       expect(result.ref).toBeDefined();
@@ -1044,7 +1109,9 @@ describe('content script actions', () => {
       const { ref } = await env.run('waitForSelector', { selector: '#dialog', timeout: 0 });
       setTimeout(() => dialog.remove(), 150);
 
-      await expect(env.run('waitForSelector', { selector: ref, state: 'detached', timeout: 2000 })).resolves.toMatchObject({
+      await expect(
+        env.run('waitForSelector', { selector: ref, state: 'detached', timeout: 2000 }),
+      ).resolves.toMatchObject({
         success: true,
       });
     });
@@ -1052,14 +1119,18 @@ describe('content script actions', () => {
     it('fails with TIMEOUT and gives the state', async () => {
       doc.add('.spinner', new FakeElement(doc, 'div'));
 
-      await expect(env.run('waitForSelector', { selector: '.spinner', state: 'detached', timeout: 50 })).rejects.toMatchObject({
+      await expect(
+        env.run('waitForSelector', { selector: '.spinner', state: 'detached', timeout: 50 }),
+      ).rejects.toMatchObject({
         code: 'TIMEOUT',
         message: 'Timeout 50ms waiting for selector ".spinner" to be detached',
       });
     });
 
     it('rejects an invalid state', async () => {
-      await expect(env.run('waitForSelector', { selector: '#a', state: 'gone' })).rejects.toMatchObject({
+      await expect(
+        env.run('waitForSelector', { selector: '#a', state: 'gone' }),
+      ).rejects.toMatchObject({
         code: 'INVALID_STATE',
       });
     });
@@ -1075,7 +1146,9 @@ describe('content script actions', () => {
     it('waits until an expression is truthy and returns its value', async () => {
       setTimeout(() => (page.items = 3), 150);
 
-      await expect(env.run('waitForFunction', { code: 'window.items > 2 && window.items', timeout: 2000 })).resolves.toEqual({
+      await expect(
+        env.run('waitForFunction', { code: 'window.items > 2 && window.items', timeout: 2000 }),
+      ).resolves.toEqual({
         success: true,
         value: 3,
       });
@@ -1084,7 +1157,9 @@ describe('content script actions', () => {
     it('accepts a function body with return', async () => {
       page.ready = true;
 
-      await expect(env.run('waitForFunction', { code: 'const ok = window.ready; return ok;' })).resolves.toEqual({
+      await expect(
+        env.run('waitForFunction', { code: 'const ok = window.ready; return ok;' }),
+      ).resolves.toEqual({
         success: true,
         value: true,
       });
@@ -1093,14 +1168,18 @@ describe('content script actions', () => {
     it('calls a function', async () => {
       page.count = 5;
 
-      await expect(env.run('waitForFunction', { code: '() => window.count === 5' })).resolves.toEqual({
+      await expect(
+        env.run('waitForFunction', { code: '() => window.count === 5' }),
+      ).resolves.toEqual({
         success: true,
         value: true,
       });
     });
 
     it('awaits a promise', async () => {
-      await expect(env.run('waitForFunction', { code: 'Promise.resolve("done")' })).resolves.toEqual({
+      await expect(
+        env.run('waitForFunction', { code: 'Promise.resolve("done")' }),
+      ).resolves.toEqual({
         success: true,
         value: 'done',
       });
@@ -1134,13 +1213,17 @@ describe('content script actions', () => {
     });
 
     it('fails with EVAL_ERROR when the code throws', async () => {
-      await expect(env.run('waitForFunction', { code: 'window.missing.value' })).rejects.toMatchObject({
+      await expect(
+        env.run('waitForFunction', { code: 'window.missing.value' }),
+      ).rejects.toMatchObject({
         code: 'EVAL_ERROR',
       });
     });
 
     it('fails with TIMEOUT when the condition stays false', async () => {
-      await expect(env.run('waitForFunction', { code: 'false', timeout: 50, polling: 10 })).rejects.toMatchObject({
+      await expect(
+        env.run('waitForFunction', { code: 'false', timeout: 50, polling: 10 }),
+      ).rejects.toMatchObject({
         code: 'TIMEOUT',
         message: 'Timeout 50ms waiting for function: false',
       });
@@ -1161,7 +1244,9 @@ describe('content script actions', () => {
     it('waits for the document to be complete', async () => {
       doc.readyState = 'interactive';
 
-      await expect(env.run('waitForNetworkIdle', { idleTime: 0, timeout: 100 })).rejects.toMatchObject({
+      await expect(
+        env.run('waitForNetworkIdle', { idleTime: 0, timeout: 100 }),
+      ).rejects.toMatchObject({
         code: 'TIMEOUT',
       });
     });
@@ -1174,19 +1259,34 @@ describe('content script actions', () => {
         element.rect = { left: 10, top, width: 100, height };
         return element;
       };
-      const docs = doc.add('#docs', at(new FakeElement(doc, 'a', { href: '/docs?page=2' }).append('Docs'), 0));
-      doc.add('#external', at(new FakeElement(doc, 'a', { href: 'https://other.example/blog' }).append('Blog'), 30));
-      doc.add('#menu', at(new FakeElement(doc, 'button', { id: 'menu', class: 'icon menu-toggle' }), 60));
+      const docs = doc.add(
+        '#docs',
+        at(new FakeElement(doc, 'a', { href: '/docs?page=2' }).append('Docs'), 0),
+      );
+      doc.add(
+        '#external',
+        at(new FakeElement(doc, 'a', { href: 'https://other.example/blog' }).append('Blog'), 30),
+      );
+      doc.add(
+        '#menu',
+        at(new FakeElement(doc, 'button', { id: 'menu', class: 'icon menu-toggle' }), 60),
+      );
       const products = doc.add('#products', at(new FakeElement(doc, 'ul'), 100, 200));
       const buttons = ['Product A', 'Product B'].map((title, index) => {
         const top = 100 + index * 100;
         const item = at(new FakeElement(doc, 'li'), top, 100);
-        const button = at(new FakeElement(doc, 'button', { 'data-index': String(index) }).append('Add to cart'), top + 30);
+        const button = at(
+          new FakeElement(doc, 'button', { 'data-index': String(index) }).append('Add to cart'),
+          top + 30,
+        );
         item.append(at(new FakeElement(doc, 'h3').append(title), top), button);
         products.append(item);
         return button;
       });
-      const terms = doc.add('#terms', at(new FakeInput(doc, { type: 'checkbox', 'aria-label': 'Accept terms' }), 320));
+      const terms = doc.add(
+        '#terms',
+        at(new FakeInput(doc, { type: 'checkbox', 'aria-label': 'Accept terms' }), 320),
+      );
       return { docs, buttons, terms };
     }
 
@@ -1196,7 +1296,8 @@ describe('content script actions', () => {
       return element;
     };
 
-    const refOf = (text: string, name: string) => new RegExp(`${name}.*\\[ref=(@e\\d+)\\]`).exec(text)![1]!;
+    const refOf = (text: string, name: string) =>
+      new RegExp(`${name}.*\\[ref=(@e\\d+)\\]`).exec(text)![1]!;
 
     it('keeps the same ref for an element in all snapshots', async () => {
       buildPage();
@@ -1287,10 +1388,18 @@ describe('content script actions', () => {
         doc.add('#dialog', new FakeElement(doc, 'button').append('Close'));
         const result = await env.run('snapshot', { interactive: true, delta: true });
 
-        expect(result.delta.added).toEqual([expect.stringMatching(/^button "Close" \[ref=@e\d+\]$/)]);
+        expect(result.delta.added).toEqual([
+          expect.stringMatching(/^button "Close" \[ref=@e\d+\]$/),
+        ]);
         expect(result.delta.removed).toEqual([expect.stringMatching(/^link "Docs"/)]);
-        expect(result.delta.changed).toEqual([expect.stringMatching(/^checkbox "Accept terms" .*\[checked\]/)]);
-        expect(result.text.split('\n').map((line: string) => line.slice(0, 2))).toEqual(['+ ', '- ', '~ ']);
+        expect(result.delta.changed).toEqual([
+          expect.stringMatching(/^checkbox "Accept terms" .*\[checked\]/),
+        ]);
+        expect(result.text.split('\n').map((line: string) => line.slice(0, 2))).toEqual([
+          '+ ',
+          '- ',
+          '~ ',
+        ]);
       });
 
       it('says when nothing changed', async () => {
@@ -1321,18 +1430,28 @@ describe('content script actions', () => {
         });
         const { text } = await env.run('snapshot', { interactive: true });
 
-        const result = await env.run('click', { selector: refOf(text, '"Add to cart"'), observe: { interactive: true } });
+        const result = await env.run('click', {
+          selector: refOf(text, '"Add to cart"'),
+          observe: { interactive: true },
+        });
 
         expect(result.success).toBe(true);
-        expect(result.observed.added).toEqual([expect.stringMatching(/^link "Cart \(1\)" .*\[href="\/cart"\]$/)]);
+        expect(result.observed.added).toEqual([
+          expect.stringMatching(/^link "Cart \(1\)" .*\[href="\/cart"\]$/),
+        ]);
         expect(result.observed.text).toMatch(/^\+ link "Cart \(1\)"/);
       });
 
       it('updates the last snapshot', async () => {
         const { buttons } = buildPage();
-        buttons[0]!.addEventListener('click', () => doc.add('#toast', below(new FakeElement(doc, 'button').append('Undo'))));
+        buttons[0]!.addEventListener('click', () =>
+          doc.add('#toast', below(new FakeElement(doc, 'button').append('Undo'))),
+        );
         const { text } = await env.run('snapshot', { interactive: true });
-        await env.run('click', { selector: refOf(text, '"Add to cart"'), observe: { interactive: true } });
+        await env.run('click', {
+          selector: refOf(text, '"Add to cart"'),
+          observe: { interactive: true },
+        });
 
         const result = await env.run('snapshot', { interactive: true, delta: true });
 
@@ -1340,22 +1459,29 @@ describe('content script actions', () => {
       });
 
       it('says when the page navigates', async () => {
-        doc.add('#next', new FakeElement(doc, 'button').append('Next')).addEventListener('click', () => {
-          setTimeout(() => env.window.dispatch('pagehide'), 10);
-        });
+        doc
+          .add('#next', new FakeElement(doc, 'button').append('Next'))
+          .addEventListener('click', () => {
+            setTimeout(() => env.window.dispatch('pagehide'), 10);
+          });
 
         const result = await env.run('click', { selector: '#next', observe: true });
 
-        expect(result.observed).toMatchObject({ navigated: true, text: '(the page navigates: take a new snapshot)' });
+        expect(result.observed).toMatchObject({
+          navigated: true,
+          text: '(the page navigates: take a new snapshot)',
+        });
       });
 
       it('does not send the observe option to the action', async () => {
         buildPage();
 
-        await expect(env.run('hover', { selector: '#menu', observe: true })).resolves.toMatchObject({
-          success: true,
-          observed: { added: [], removed: [], changed: [] },
-        });
+        await expect(env.run('hover', { selector: '#menu', observe: true })).resolves.toMatchObject(
+          {
+            success: true,
+            observed: { added: [], removed: [], changed: [] },
+          },
+        );
       });
     });
   });

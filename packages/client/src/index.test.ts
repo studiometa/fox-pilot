@@ -15,7 +15,6 @@ import {
   serializeUrlPattern,
 } from './index';
 
-
 // Mock WebSocket
 class MockWebSocket {
   static OPEN = 1;
@@ -60,12 +59,15 @@ class MockWebSocket {
 // Store reference to mock instances
 let mockWsInstance: MockWebSocket | null = null;
 
-vi.stubGlobal('WebSocket', class extends MockWebSocket {
-  constructor(url: string) {
-    super(url);
-    mockWsInstance = this;
-  }
-});
+vi.stubGlobal(
+  'WebSocket',
+  class extends MockWebSocket {
+    constructor(url: string) {
+      super(url);
+      mockWsInstance = this;
+    }
+  },
+);
 
 describe('FoxPilotClient', () => {
   beforeEach(() => {
@@ -219,7 +221,11 @@ describe('FoxPilotClient', () => {
       await vi.waitFor(() => expect(mockWsInstance).not.toBeNull());
       setTimeout(() => {
         const authMessage = JSON.parse(mockWsInstance!.sentMessages[0]!);
-        mockWsInstance!.receiveMessage({ id: authMessage.id, success: true, result: { authenticated: true } });
+        mockWsInstance!.receiveMessage({
+          id: authMessage.id,
+          success: true,
+          result: { authenticated: true },
+        });
       }, 10);
       await connectPromise;
 
@@ -580,7 +586,11 @@ describe('FoxPilotClient', () => {
     async function lastSent(promise: Promise<unknown>, result?: unknown) {
       await vi.waitFor(() => expect(mockWsInstance!.sentMessages.length).toBeGreaterThan(1));
       const sent = JSON.parse(mockWsInstance!.sentMessages.at(-1)!);
-      mockWsInstance!.receiveMessage({ id: sent.id, success: true, result: result ?? { success: true } });
+      mockWsInstance!.receiveMessage({
+        id: sent.id,
+        success: true,
+        result: result ?? { success: true },
+      });
       await promise;
       return sent;
     }
@@ -612,7 +622,9 @@ describe('FoxPilotClient', () => {
     });
 
     it('should reject an invalid tab mode', () => {
-      expect(() => new FoxPilotClient({ tabMode: 'popup' as never })).toThrow('Invalid tab mode: popup');
+      expect(() => new FoxPilotClient({ tabMode: 'popup' as never })).toThrow(
+        'Invalid tab mode: popup',
+      );
       const client = new FoxPilotClient();
       expect(() => client.setTabMode('tab' as never)).toThrow('Invalid tab mode');
     });
@@ -658,7 +670,17 @@ describe('FoxPilotClient', () => {
 
     it('getTabs() should return tabs with the agent flag', async () => {
       const client = await connect();
-      const tabs = [{ id: 1, url: 'https://example.com', title: 'Example', active: false, windowId: 2, agent: true, locked: false }];
+      const tabs = [
+        {
+          id: 1,
+          url: 'https://example.com',
+          title: 'Example',
+          active: false,
+          windowId: 2,
+          agent: true,
+          locked: false,
+        },
+      ];
       const promise = client.getTabs();
       await lastSent(promise, tabs);
       expect((await promise)[0]!.agent).toBe(true);
@@ -699,7 +721,13 @@ describe('FoxPilotClient', () => {
 
     it('getConsole() should send getConsole command with level and clear', async () => {
       const client = await connect();
-      const result = { tabId: 4, messages: [{ level: 'warn', text: 'careful', url: 'https://example.com/', frameId: 0, timestamp: 1 }], dropped: 0 };
+      const result = {
+        tabId: 4,
+        messages: [
+          { level: 'warn', text: 'careful', url: 'https://example.com/', frameId: 0, timestamp: 1 },
+        ],
+        dropped: 0,
+      };
       const promise = client.getConsole({ level: ['warn', 'error'], clear: true });
       const sent = await lastSent(promise, result);
       expect(sent.method).toBe('getConsole');
@@ -719,7 +747,13 @@ describe('FoxPilotClient', () => {
 
     it('getConfig() should send getConfig command', async () => {
       const client = await connect();
-      const config = { tabMode: 'window', defaultTabMode: 'window', agentTabId: 4, agentWindowId: 2, agentGroupId: null };
+      const config = {
+        tabMode: 'window',
+        defaultTabMode: 'window',
+        agentTabId: 4,
+        agentWindowId: 2,
+        agentGroupId: null,
+      };
       const promise = client.getConfig();
       const sent = await lastSent(promise, config);
       expect(sent.method).toBe('getConfig');
@@ -728,7 +762,10 @@ describe('FoxPilotClient', () => {
   });
 
   describe('sessions', () => {
-    async function connect(options: ConstructorParameters<typeof FoxPilotClient>[0] = {}, authResult: object = {}) {
+    async function connect(
+      options: ConstructorParameters<typeof FoxPilotClient>[0] = {},
+      authResult: object = {},
+    ) {
       const client = new FoxPilotClient(options);
       const connectPromise = client.connect();
 
@@ -816,7 +853,11 @@ describe('FoxPilotClient', () => {
         const promise = client.click('#button');
         await vi.waitFor(() => expect(mockWsInstance!.sentMessages.length).toBeGreaterThan(1));
         const sent = JSON.parse(mockWsInstance!.sentMessages.at(-1)!);
-        mockWsInstance!.receiveMessage({ id: sent.id, success: false, error: { code, message: code } });
+        mockWsInstance!.receiveMessage({
+          id: sent.id,
+          success: false,
+          error: { code, message: code },
+        });
         await expect(promise).rejects.toMatchObject({ code });
       }
     });
@@ -828,7 +869,11 @@ describe('FoxPilotClient', () => {
       const connectPromise = client.connect();
       await vi.waitFor(() => expect(mockWsInstance?.sentMessages.length).toBe(1));
       const auth = JSON.parse(mockWsInstance!.sentMessages[0]!);
-      mockWsInstance!.receiveMessage({ id: auth.id, success: true, result: { authenticated: true } });
+      mockWsInstance!.receiveMessage({
+        id: auth.id,
+        success: true,
+        result: { authenticated: true },
+      });
       await connectPromise;
       return client;
     }
@@ -836,7 +881,11 @@ describe('FoxPilotClient', () => {
     async function lastSent(promise: Promise<unknown>, result?: unknown) {
       await vi.waitFor(() => expect(mockWsInstance!.sentMessages.length).toBeGreaterThan(1));
       const sent = JSON.parse(mockWsInstance!.sentMessages.at(-1)!);
-      mockWsInstance!.receiveMessage({ id: sent.id, success: true, result: result ?? { success: true } });
+      mockWsInstance!.receiveMessage({
+        id: sent.id,
+        success: true,
+        result: result ?? { success: true },
+      });
       await promise;
       return sent;
     }
@@ -856,7 +905,11 @@ describe('FoxPilotClient', () => {
     it('should send the container with newTab()', async () => {
       const client = await connect({ container: 'temporary', tabMode: 'group' });
       const sent = await lastSent(client.newTab('https://example.com'), { tabId: 3 });
-      expect(sent.params).toEqual({ url: 'https://example.com', tabMode: 'group', container: 'temporary' });
+      expect(sent.params).toEqual({
+        url: 'https://example.com',
+        tabMode: 'group',
+        container: 'temporary',
+      });
     });
 
     it('should not send the container with the auth command', async () => {
@@ -887,8 +940,20 @@ describe('FoxPilotClient', () => {
     it('getContainers() should send getContainers command', async () => {
       const client = await connect();
       const containers = [
-        { cookieStoreId: 'firefox-default', name: 'default', color: null, icon: null, temporary: false },
-        { cookieStoreId: 'firefox-container-1', name: 'Fox Pilot', color: 'orange', icon: 'fingerprint', temporary: false },
+        {
+          cookieStoreId: 'firefox-default',
+          name: 'default',
+          color: null,
+          icon: null,
+          temporary: false,
+        },
+        {
+          cookieStoreId: 'firefox-container-1',
+          name: 'Fox Pilot',
+          color: 'orange',
+          icon: 'fingerprint',
+          temporary: false,
+        },
       ];
       const promise = client.getContainers();
       const sent = await lastSent(promise, containers);
@@ -954,7 +1019,12 @@ describe('FoxPilotClient', () => {
         success: false,
         results: [
           { index: 0, method: 'navigate', success: true, result: { success: true, tabId: 3 } },
-          { index: 1, method: 'getTitle', success: false, error: { code: 'TAB_NOT_FOUND', message: 'Tab not found' } },
+          {
+            index: 1,
+            method: 'getTitle',
+            success: false,
+            error: { code: 'TAB_NOT_FOUND', message: 'Tab not found' },
+          },
         ],
       };
       const promise = client.batch(commands);
@@ -964,14 +1034,20 @@ describe('FoxPilotClient', () => {
 
     it('batch() should reject commands without a method', async () => {
       const client = await connect();
-      await expect(client.batch([{ method: '' }])).rejects.toThrow('Invalid batch command at index 0');
+      await expect(client.batch([{ method: '' }])).rejects.toThrow(
+        'Invalid batch command at index 0',
+      );
       await expect(client.batch({} as never)).rejects.toThrow('array of commands');
       expect(mockWsInstance!.sentMessages).toHaveLength(1);
     });
   });
 
   describe('security options', () => {
-    const ENV_KEYS = ['FOX_PILOT_ALLOWED_DOMAINS', 'FOX_PILOT_CONTENT_BOUNDARIES', 'FOX_PILOT_POLICY'];
+    const ENV_KEYS = [
+      'FOX_PILOT_ALLOWED_DOMAINS',
+      'FOX_PILOT_CONTENT_BOUNDARIES',
+      'FOX_PILOT_POLICY',
+    ];
 
     afterEach(() => {
       for (const key of ENV_KEYS) {
@@ -985,7 +1061,11 @@ describe('FoxPilotClient', () => {
       await vi.waitFor(() => expect(mockWsInstance).not.toBeNull());
       setTimeout(() => {
         const authMessage = JSON.parse(mockWsInstance!.sentMessages[0]!);
-        mockWsInstance!.receiveMessage({ id: authMessage.id, success: true, result: { authenticated: true } });
+        mockWsInstance!.receiveMessage({
+          id: authMessage.id,
+          success: true,
+          result: { authenticated: true },
+        });
       }, 10);
       await connectPromise;
       return client;
@@ -994,7 +1074,11 @@ describe('FoxPilotClient', () => {
     async function lastSent(promise: Promise<unknown>, result?: unknown) {
       await vi.waitFor(() => expect(mockWsInstance!.sentMessages.length).toBeGreaterThan(1));
       const sent = JSON.parse(mockWsInstance!.sentMessages.at(-1)!);
-      mockWsInstance!.receiveMessage({ id: sent.id, success: true, result: result ?? { success: true } });
+      mockWsInstance!.receiveMessage({
+        id: sent.id,
+        success: true,
+        result: result ?? { success: true },
+      });
       await promise;
       return sent;
     }
@@ -1041,12 +1125,20 @@ describe('FoxPilotClient', () => {
     it('should prefer the explicit options over the environment', () => {
       process.env.FOX_PILOT_ALLOWED_DOMAINS = 'example.com';
       process.env.FOX_PILOT_CONTENT_BOUNDARIES = 'true';
-      const client = new FoxPilotClient({ allowedDomains: ['example.org'], contentBoundaries: false });
-      expect(client.getSecurityOptions()).toMatchObject({ allowedDomains: ['example.org'], contentBoundaries: false });
+      const client = new FoxPilotClient({
+        allowedDomains: ['example.org'],
+        contentBoundaries: false,
+      });
+      expect(client.getSecurityOptions()).toMatchObject({
+        allowedDomains: ['example.org'],
+        contentBoundaries: false,
+      });
     });
 
     it('should reject an invalid policy', () => {
-      expect(() => new FoxPilotClient({ policy: { evaluate: 'maybe' as never } })).toThrow('Invalid policy for evaluate');
+      expect(() => new FoxPilotClient({ policy: { evaluate: 'maybe' as never } })).toThrow(
+        'Invalid policy for evaluate',
+      );
       process.env.FOX_PILOT_POLICY = 'download=deny';
       expect(() => new FoxPilotClient()).toThrow('Invalid policy action: download');
     });
@@ -1069,7 +1161,12 @@ describe('FoxPilotClient', () => {
 
   describe('security option parsers', () => {
     it('parseDomainList() should split on commas, spaces and new lines', () => {
-      expect(parseDomainList('a.com, b.com\nc.com  d.com,')).toEqual(['a.com', 'b.com', 'c.com', 'd.com']);
+      expect(parseDomainList('a.com, b.com\nc.com  d.com,')).toEqual([
+        'a.com',
+        'b.com',
+        'c.com',
+        'd.com',
+      ]);
     });
 
     it('parsePolicy() should parse action=decision pairs', () => {
@@ -1083,7 +1180,9 @@ describe('FoxPilotClient', () => {
     });
 
     it('getSecurityOptionsFromEnv() should read the given environment', () => {
-      expect(getSecurityOptionsFromEnv({ FOX_PILOT_CONTENT_BOUNDARIES: 'no' })).toEqual({ contentBoundaries: false });
+      expect(getSecurityOptionsFromEnv({ FOX_PILOT_CONTENT_BOUNDARIES: 'no' })).toEqual({
+        contentBoundaries: false,
+      });
       expect(getSecurityOptionsFromEnv({})).toEqual({});
     });
   });
@@ -1142,7 +1241,11 @@ describe('FoxPilotClient', () => {
     async function lastSent(promise: Promise<unknown>, result?: unknown) {
       await vi.waitFor(() => expect(mockWsInstance!.sentMessages.length).toBeGreaterThan(1));
       const sent = JSON.parse(mockWsInstance!.sentMessages.at(-1)!);
-      mockWsInstance!.receiveMessage({ id: sent.id, success: true, result: result ?? { success: true } });
+      mockWsInstance!.receiveMessage({
+        id: sent.id,
+        success: true,
+        result: result ?? { success: true },
+      });
       await promise;
       return sent;
     }
@@ -1150,10 +1253,17 @@ describe('FoxPilotClient', () => {
     it('navigate() should send waitUntil and timeout', async () => {
       const client = await connect();
       const result = { success: true, tabId: 3, url: 'https://example.com/', title: 'Example' };
-      const promise = client.navigate('https://example.com', { waitUntil: 'domcontentloaded', timeout: 10000 });
+      const promise = client.navigate('https://example.com', {
+        waitUntil: 'domcontentloaded',
+        timeout: 10000,
+      });
       const sent = await lastSent(promise, result);
 
-      expect(sent.params).toEqual({ url: 'https://example.com', waitUntil: 'domcontentloaded', timeout: 10000 });
+      expect(sent.params).toEqual({
+        url: 'https://example.com',
+        waitUntil: 'domcontentloaded',
+        timeout: 10000,
+      });
       expect(await promise).toEqual(result);
     });
 
@@ -1179,7 +1289,10 @@ describe('FoxPilotClient', () => {
       const client = await connect();
 
       let sent = await lastSent(client.waitForUrl('**/dashboard', { timeout: 5000 }));
-      expect(sent).toMatchObject({ method: 'waitForUrl', params: { url: '**/dashboard', timeout: 5000 } });
+      expect(sent).toMatchObject({
+        method: 'waitForUrl',
+        params: { url: '**/dashboard', timeout: 5000 },
+      });
 
       sent = await lastSent(client.waitForUrl(/\/items\/\d+/i));
       expect(sent.params.url).toBe('/\\/items\\/\\d+/i');
@@ -1204,7 +1317,10 @@ describe('FoxPilotClient', () => {
       const promise = client.waitForFunction<number>('window.items.length', { polling: 200 });
       const sent = await lastSent(promise, { success: true, value: 3 });
 
-      expect(sent).toMatchObject({ method: 'waitForFunction', params: { code: 'window.items.length', polling: 200 } });
+      expect(sent).toMatchObject({
+        method: 'waitForFunction',
+        params: { code: 'window.items.length', polling: 200 },
+      });
       expect((await promise).value).toBe(3);
     });
 
@@ -1250,7 +1366,7 @@ describe('FoxPilotClient', () => {
             { method: 'wait', params: { ms: 5000 } },
             { method: 'getTitle' },
           ],
-        })
+        }),
       ).toBe(71000);
     });
   });
@@ -1285,7 +1401,11 @@ describe('FoxPilotClient', () => {
     async function lastSent(promise: Promise<unknown>, result?: unknown) {
       await vi.waitFor(() => expect(mockWsInstance!.sentMessages.length).toBeGreaterThan(1));
       const sent = JSON.parse(mockWsInstance!.sentMessages.at(-1)!);
-      mockWsInstance!.receiveMessage({ id: sent.id, success: true, result: result ?? { success: true } });
+      mockWsInstance!.receiveMessage({
+        id: sent.id,
+        success: true,
+        result: result ?? { success: true },
+      });
       await promise;
       return sent;
     }
@@ -1294,7 +1414,12 @@ describe('FoxPilotClient', () => {
       const client = await connect();
       const delta = { added: ['button "Close" [ref=@e9]'], removed: [], changed: [] };
       const promise = client.snapshot({ interactive: true, delta: true });
-      const sent = await lastSent(promise, { tree: [], text: '+ button "Close" [ref=@e9]', refCount: 4, delta });
+      const sent = await lastSent(promise, {
+        tree: [],
+        text: '+ button "Close" [ref=@e9]',
+        refCount: 4,
+        delta,
+      });
 
       expect(sent.params).toEqual({ interactive: true, delta: true });
       expect((await promise).delta).toEqual(delta);
@@ -1302,7 +1427,12 @@ describe('FoxPilotClient', () => {
 
     it('click() should send the observe option and return the observed changes', async () => {
       const client = await connect();
-      const observed = { added: ['dialog "Cart" [ref=@e12]'], removed: [], changed: [], text: '+ dialog "Cart" [ref=@e12]' };
+      const observed = {
+        added: ['dialog "Cart" [ref=@e12]'],
+        removed: [],
+        changed: [],
+        text: '+ dialog "Cart" [ref=@e12]',
+      };
       const promise = client.click('@e4', { observe: { interactive: true } });
       const sent = await lastSent(promise, { success: true, observed });
 

@@ -18,7 +18,9 @@ export interface ListenOptions {
  * Read the address of the WebSocket server from the environment
  * @throws Error when FOX_PILOT_PORT is not a port number
  */
-export function getListenOptions(env: Record<string, string | undefined> = process.env): ListenOptions {
+export function getListenOptions(
+  env: Record<string, string | undefined> = process.env,
+): ListenOptions {
   const hostname = env.FOX_PILOT_BIND?.trim() || DEFAULT_BIND;
 
   const rawPort = env.FOX_PILOT_PORT?.trim();

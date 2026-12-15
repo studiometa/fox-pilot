@@ -5,7 +5,14 @@
  */
 
 import { parseArgs as nodeParseArgs } from 'node:util';
-import type { ActionOptions, LoadState, NavigationOptions, SelectorState, TabMode, WaitUntil } from '@fox-pilot/client';
+import type {
+  ActionOptions,
+  LoadState,
+  NavigationOptions,
+  SelectorState,
+  TabMode,
+  WaitUntil,
+} from '@fox-pilot/client';
 
 // =============================================================================
 // Types
@@ -127,7 +134,7 @@ export function parseGlobalOptions(flags: Flags): GlobalOptions {
   if (endpoint !== undefined) {
     if (typeof endpoint !== 'string' || !/^wss?:\/\/[^/\s]+/i.test(endpoint.trim())) {
       throw new Error(
-        `Invalid --endpoint: ${String(endpoint)}. Use a WebSocket URL, for example ws://my-laptop.example-tailnet.ts.net:9222`
+        `Invalid --endpoint: ${String(endpoint)}. Use a WebSocket URL, for example ws://my-laptop.example-tailnet.ts.net:9222`,
       );
     }
     options.url = endpoint.trim();
@@ -144,7 +151,9 @@ export function parseGlobalOptions(flags: Flags): GlobalOptions {
   const tabMode = flags['tab-mode'];
   if (tabMode !== undefined) {
     if (typeof tabMode !== 'string' || !(TAB_MODES as readonly string[]).includes(tabMode)) {
-      throw new Error(`Invalid --tab-mode: ${String(tabMode)}. Use one of: ${TAB_MODES.join(', ')}`);
+      throw new Error(
+        `Invalid --tab-mode: ${String(tabMode)}. Use one of: ${TAB_MODES.join(', ')}`,
+      );
     }
     options.tabMode = tabMode as TabMode;
   }
@@ -153,7 +162,9 @@ export function parseGlobalOptions(flags: Flags): GlobalOptions {
   if (tabId !== undefined) {
     const id = typeof tabId === 'string' && /^\d+$/.test(tabId) ? Number(tabId) : Number.NaN;
     if (Number.isNaN(id)) {
-      throw new Error(`Invalid --tab-id: ${String(tabId)}. Use a tab ID from 'fox-pilot tab --json'`);
+      throw new Error(
+        `Invalid --tab-id: ${String(tabId)}. Use a tab ID from 'fox-pilot tab --json'`,
+      );
     }
     options.tabId = id;
   }
@@ -163,7 +174,7 @@ export function parseGlobalOptions(flags: Flags): GlobalOptions {
     const name = typeof container === 'string' ? container.trim() : '';
     if (!name) {
       throw new Error(
-        'Missing value for --container. Use: default, temporary, a container name or a cookie store ID'
+        'Missing value for --container. Use: default, temporary, a container name or a cookie store ID',
       );
     }
     // "temporary" works too: the CLI uses a named session, which keeps its
@@ -199,9 +210,10 @@ export function parseActionOptions(flags: Flags): ActionOptions {
 
   if (flags.observe) {
     // --observe uses the snapshot options -i and -c
-    options.observe = flags.interactive || flags.compact
-      ? { interactive: Boolean(flags.interactive), compact: Boolean(flags.compact) }
-      : true;
+    options.observe =
+      flags.interactive || flags.compact
+        ? { interactive: Boolean(flags.interactive), compact: Boolean(flags.compact) }
+        : true;
   }
 
   const timeout = parseTimeout(flags);
@@ -233,7 +245,11 @@ export function parseTimeout(flags: Flags): number | undefined {
 /**
  * Check that a flag value is one of the allowed values
  */
-function parseChoice<T extends string>(flags: Flags, name: string, values: readonly T[]): T | undefined {
+function parseChoice<T extends string>(
+  flags: Flags,
+  name: string,
+  values: readonly T[],
+): T | undefined {
   const value = flags[name];
   if (value === undefined) {
     return undefined;
@@ -313,7 +329,10 @@ const SECURITY_FLAGS = {
  * @param flags - Parsed flags
  * @param env - Environment to update (default: process.env)
  */
-export function applySecurityFlags(flags: Flags, env: Record<string, string | undefined> = process.env): void {
+export function applySecurityFlags(
+  flags: Flags,
+  env: Record<string, string | undefined> = process.env,
+): void {
   for (const [flag, variable] of Object.entries(SECURITY_FLAGS)) {
     const value = flags[flag];
     if (value === undefined) {

@@ -13,8 +13,12 @@ import { formatFrames, parseFrameArg } from './frames.ts';
 import { configureClient, formatConnectionError, getClientOptions } from './client.ts';
 import { formatConsoleMessages, formatPageErrors, parseLevels } from './console.ts';
 import { formatError, reportAction, setOutputJson } from './output.ts';
-import { DEFAULT_CLI_SESSION, DEFAULT_MCP_SESSION, getDefaultSessionName, resolveSessionName } from './session.ts';
-
+import {
+  DEFAULT_CLI_SESSION,
+  DEFAULT_MCP_SESSION,
+  getDefaultSessionName,
+  resolveSessionName,
+} from './session.ts';
 
 describe('parseArgs', () => {
   describe('positional arguments', () => {
@@ -86,9 +90,14 @@ describe('parseArgs', () => {
 
     it('should handle complex CLI invocation', () => {
       const result = parseArgs([
-        'find', 'role', 'button', 'click',
-        '--name', 'Submit',
-        '--index', '0',
+        'find',
+        'role',
+        'button',
+        'click',
+        '--name',
+        'Submit',
+        '--index',
+        '0',
       ]);
       expect(result.args).toEqual(['find', 'role', 'button', 'click']);
       expect(result.flags).toEqual({ name: 'Submit', index: '0' });
@@ -158,7 +167,12 @@ describe('parseGlobalOptions', () => {
   });
 
   it('should keep --url for the URL pattern of wait', () => {
-    const { flags } = parseArgs(['wait', '--url', '**/dashboard', '--endpoint=ws://100.64.0.1:9222']);
+    const { flags } = parseArgs([
+      'wait',
+      '--url',
+      '**/dashboard',
+      '--endpoint=ws://100.64.0.1:9222',
+    ]);
     expect(flags.url).toBe('**/dashboard');
     expect(parseGlobalOptions(flags)).toEqual({ url: 'ws://100.64.0.1:9222' });
   });
@@ -171,7 +185,11 @@ describe('parseGlobalOptions', () => {
   it('should give --endpoint and --token to the client and the MCP server', () => {
     const { flags } = parseArgs(['mcp', '--endpoint', 'ws://100.64.0.1:9222', '--token', 'secret']);
     configureClient({ ...parseGlobalOptions(flags), session: 'mcp' });
-    expect(getClientOptions()).toEqual({ url: 'ws://100.64.0.1:9222', token: 'secret', session: 'mcp' });
+    expect(getClientOptions()).toEqual({
+      url: 'ws://100.64.0.1:9222',
+      token: 'secret',
+      session: 'mcp',
+    });
     configureClient({});
   });
 
@@ -236,7 +254,9 @@ describe('parseGlobalOptions', () => {
 
   it('should accept "default" and cookie store IDs for --container', () => {
     expect(parseGlobalOptions({ container: 'default' })).toEqual({ container: 'default' });
-    expect(parseGlobalOptions({ container: ' firefox-container-1 ' })).toEqual({ container: 'firefox-container-1' });
+    expect(parseGlobalOptions({ container: ' firefox-container-1 ' })).toEqual({
+      container: 'firefox-container-1',
+    });
   });
 
   it('should reject --container without a value', () => {
@@ -250,7 +270,14 @@ describe('parseGlobalOptions', () => {
   });
 
   it('should parse --container with the tab options', () => {
-    const { flags } = parseArgs(['open', 'example.com', '--tab-mode', 'group', '--container', 'Work']);
+    const { flags } = parseArgs([
+      'open',
+      'example.com',
+      '--tab-mode',
+      'group',
+      '--container',
+      'Work',
+    ]);
     expect(parseGlobalOptions(flags)).toEqual({ tabMode: 'group', container: 'Work' });
   });
 });
@@ -273,7 +300,9 @@ describe('parseActionOptions', () => {
   });
 
   it('should parse --observe', () => {
-    expect(parseActionOptions(parseArgs(['click', '@e1', '--observe']).flags)).toEqual({ observe: true });
+    expect(parseActionOptions(parseArgs(['click', '@e1', '--observe']).flags)).toEqual({
+      observe: true,
+    });
   });
 
   it('should use -i and -c for the --observe snapshot', () => {
@@ -282,7 +311,10 @@ describe('parseActionOptions', () => {
   });
 
   it('should parse --delta for snapshot', () => {
-    expect(parseArgs(['snapshot', '-i', '--delta']).flags).toEqual({ interactive: true, delta: true });
+    expect(parseArgs(['snapshot', '-i', '--delta']).flags).toEqual({
+      interactive: true,
+      delta: true,
+    });
   });
 });
 
@@ -293,15 +325,25 @@ describe('wait and navigation options', () => {
   });
 
   it('should parse --wait-until and --timeout for navigation', () => {
-    const { args, flags } = parseArgs(['open', 'example.com', '--wait-until', 'domcontentloaded', '--timeout', '10000']);
+    const { args, flags } = parseArgs([
+      'open',
+      'example.com',
+      '--wait-until',
+      'domcontentloaded',
+      '--timeout',
+      '10000',
+    ]);
     expect(args).toEqual(['open', 'example.com']);
-    expect(parseNavigationOptions(flags)).toEqual({ waitUntil: 'domcontentloaded', timeout: 10000 });
+    expect(parseNavigationOptions(flags)).toEqual({
+      waitUntil: 'domcontentloaded',
+      timeout: 10000,
+    });
   });
 
   it('should reject an invalid --wait-until', () => {
     const { flags } = parseArgs(['open', 'example.com', '--wait-until', 'idle']);
     expect(() => parseNavigationOptions(flags)).toThrow(
-      'Invalid --wait-until: idle. Use one of: load, domcontentloaded, commit, none'
+      'Invalid --wait-until: idle. Use one of: load, domcontentloaded, commit, none',
     );
   });
 
@@ -309,14 +351,18 @@ describe('wait and navigation options', () => {
     expect(parseLoadState(parseArgs(['wait', '--load', 'networkidle']).flags)).toBe('networkidle');
     expect(parseLoadState(parseArgs(['wait', '--load']).flags)).toBe('load');
     expect(parseLoadState(parseArgs(['wait', '#a']).flags)).toBeUndefined();
-    expect(() => parseLoadState(parseArgs(['wait', '--load', 'idle']).flags)).toThrow('Invalid --load: idle');
+    expect(() => parseLoadState(parseArgs(['wait', '--load', 'idle']).flags)).toThrow(
+      'Invalid --load: idle',
+    );
   });
 
   it('should parse --state', () => {
     const { args, flags } = parseArgs(['wait', '.spinner', '--state', 'hidden']);
     expect(args).toEqual(['wait', '.spinner']);
     expect(parseSelectorState(flags)).toBe('hidden');
-    expect(() => parseSelectorState(parseArgs(['wait', '#a', '--state', 'gone']).flags)).toThrow('Invalid --state: gone');
+    expect(() => parseSelectorState(parseArgs(['wait', '#a', '--state', 'gone']).flags)).toThrow(
+      'Invalid --state: gone',
+    );
   });
 
   it('should parse --fn', () => {
@@ -342,16 +388,20 @@ describe('frame command', () => {
       { frameId: 9, parentFrameId: 7, url: 'about:blank', selected: false },
       { frameId: 8, parentFrameId: 0, url: 'https://ads.example/', selected: false },
     ]);
-    expect(text).toBe([
-      '  [0] https://example.com/ [main]',
-      '→   [7] https://widget.example/',
-      '      [9] about:blank',
-      '    [8] https://ads.example/',
-    ].join('\n'));
+    expect(text).toBe(
+      [
+        '  [0] https://example.com/ [main]',
+        '→   [7] https://widget.example/',
+        '      [9] about:blank',
+        '    [8] https://ads.example/',
+      ].join('\n'),
+    );
   });
 
   it('should show frames whose parent is not listed', () => {
-    const text = formatFrames([{ frameId: 4, parentFrameId: 2, url: 'https://orphan.example/', selected: false }]);
+    const text = formatFrames([
+      { frameId: 4, parentFrameId: 2, url: 'https://orphan.example/', selected: false },
+    ]);
     expect(text).toBe('  [4] https://orphan.example/');
   });
 });
@@ -402,21 +452,26 @@ describe('console command', () => {
         timestamp: 2,
       },
     ]);
-    expect(text).toBe([
-      '✗ TypeError: x is undefined (https://example.com/app.js:3:7)',
-      '    run@https://example.com/app.js:3:7',
-      '✗ Unhandled promise rejection: nope',
-    ].join('\n'));
+    expect(text).toBe(
+      [
+        '✗ TypeError: x is undefined (https://example.com/app.js:3:7)',
+        '    run@https://example.com/app.js:3:7',
+        '✗ Unhandled promise rejection: nope',
+      ].join('\n'),
+    );
   });
 });
 
 describe('security flags', () => {
   it('should parse the security flags', () => {
     const result = parseArgs([
-      'open', 'example.com',
-      '--allowed-domains', 'example.com,example.org',
+      'open',
+      'example.com',
+      '--allowed-domains',
+      'example.com,example.org',
       '--content-boundaries',
-      '--policy', 'evaluate=deny',
+      '--policy',
+      'evaluate=deny',
     ]);
     expect(result.args).toEqual(['open', 'example.com']);
     expect(result.flags).toEqual({
@@ -429,8 +484,13 @@ describe('security flags', () => {
   it('should copy the security flags to the client environment variables', () => {
     const env: Record<string, string | undefined> = { FOX_PILOT_POLICY: 'upload=confirm' };
     applySecurityFlags(
-      { 'allowed-domains': 'example.com', 'content-boundaries': true, policy: 'evaluate=deny', json: true },
-      env
+      {
+        'allowed-domains': 'example.com',
+        'content-boundaries': true,
+        policy: 'evaluate=deny',
+        json: true,
+      },
+      env,
     );
     expect(env).toEqual({
       FOX_PILOT_ALLOWED_DOMAINS: 'example.com',
@@ -449,7 +509,9 @@ describe('security flags', () => {
 describe('CLI commands', () => {
   describe('error formatting', () => {
     it('should prefix the message with the error code', () => {
-      const err = Object.assign(new Error('Element button is covered by div.overlay'), { code: 'ELEMENT_COVERED' });
+      const err = Object.assign(new Error('Element button is covered by div.overlay'), {
+        code: 'ELEMENT_COVERED',
+      });
       expect(formatError(err)).toBe('ELEMENT_COVERED: Element button is covered by div.overlay');
     });
 
@@ -561,6 +623,8 @@ describe('formatConnectionError', () => {
   });
 
   it('gives the installation steps for other errors', () => {
-    expect(formatConnectionError(new Error('Connection refused'))).toContain("Run 'fox-pilot install'");
+    expect(formatConnectionError(new Error('Connection refused'))).toContain(
+      "Run 'fox-pilot install'",
+    );
   });
 });

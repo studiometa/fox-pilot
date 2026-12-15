@@ -256,7 +256,7 @@ const server = Bun.serve<WebSocketData>({
     async message(ws, message) {
       try {
         const data: ClientMessage = JSON.parse(
-          typeof message === 'string' ? message : message.toString()
+          typeof message === 'string' ? message : message.toString(),
         );
         await handleClientMessage(ws, data);
       } catch {
@@ -265,7 +265,7 @@ const server = Bun.serve<WebSocketData>({
             id: null,
             success: false,
             error: { code: 'PARSE_ERROR', message: 'Invalid JSON message' },
-          })
+          }),
         );
       }
     },
@@ -281,7 +281,10 @@ const server = Bun.serve<WebSocketData>({
 /**
  * Handle message from WebSocket client
  */
-async function handleClientMessage(ws: ServerWebSocket<WebSocketData>, message: ClientMessage): Promise<void> {
+async function handleClientMessage(
+  ws: ServerWebSocket<WebSocketData>,
+  message: ClientMessage,
+): Promise<void> {
   const { id, method, params = {} } = message;
 
   // Authentication
@@ -300,7 +303,7 @@ async function handleClientMessage(ws: ServerWebSocket<WebSocketData>, message: 
               code: 'INVALID_SESSION',
               message: error instanceof Error ? error.message : 'Invalid session name',
             },
-          })
+          }),
         );
         return;
       }
@@ -316,7 +319,7 @@ async function handleClientMessage(ws: ServerWebSocket<WebSocketData>, message: 
           id,
           success: true,
           result: { authenticated: true, session: ws.data.sessionId },
-        })
+        }),
       );
       console.error(`[WebSocket] Client authenticated (session: ${ws.data.sessionId})`);
     } else {
@@ -325,7 +328,7 @@ async function handleClientMessage(ws: ServerWebSocket<WebSocketData>, message: 
           id,
           success: false,
           error: { code: 'AUTH_FAILED', message: 'Invalid token' },
-        })
+        }),
       );
     }
     return;
@@ -337,7 +340,7 @@ async function handleClientMessage(ws: ServerWebSocket<WebSocketData>, message: 
         id,
         success: false,
         error: { code: 'NOT_AUTHENTICATED', message: 'Authentication required' },
-      })
+      }),
     );
     return;
   }
@@ -361,7 +364,7 @@ async function handleClientMessage(ws: ServerWebSocket<WebSocketData>, message: 
           code: 'EXTENSION_ERROR',
           message: error instanceof Error ? error.message : 'Unknown error',
         },
-      })
+      }),
     );
   }
 }

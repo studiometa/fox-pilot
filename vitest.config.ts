@@ -5,7 +5,9 @@ export default defineConfig({
   resolve: {
     alias: {
       // Test workspace packages from source, without a build
-      '@fox-pilot/client': fileURLToPath(new URL('./packages/client/src/index.ts', import.meta.url)),
+      '@fox-pilot/client': fileURLToPath(
+        new URL('./packages/client/src/index.ts', import.meta.url),
+      ),
     },
   },
   test: {

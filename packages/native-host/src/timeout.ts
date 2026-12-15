@@ -28,13 +28,15 @@ function getDuration(params: Record<string, unknown>): number {
     for (const command of params.commands) {
       const commandParams = (command as { params?: unknown } | null)?.params;
       total += getDuration(
-        commandParams && typeof commandParams === 'object' ? (commandParams as Record<string, unknown>) : {}
+        commandParams && typeof commandParams === 'object'
+          ? (commandParams as Record<string, unknown>)
+          : {},
       );
     }
     return total;
   }
   const durations = [params.timeout, params.ms].filter(
-    (value): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0
+    (value): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0,
   );
   return durations.length ? Math.max(...durations) : DEFAULT_REQUEST_TIMEOUT;
 }

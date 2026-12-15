@@ -79,14 +79,20 @@ const tabIdSchema = z
   .number()
   .int()
   .optional()
-  .describe('ID of the tab to act on. Default: the agent tab (Fox Pilot opens it when necessary). Get IDs with browser_tabs.');
+  .describe(
+    'ID of the tab to act on. Default: the agent tab (Fox Pilot opens it when necessary). Get IDs with browser_tabs.',
+  );
 
 const selectorSchema = z
   .string()
   .min(1)
   .describe('Element ref from browser_snapshot (for example "@e3", recommended) or a CSS selector');
 
-const READ_ONLY: ToolAnnotations = { readOnlyHint: true, destructiveHint: false, openWorldHint: true };
+const READ_ONLY: ToolAnnotations = {
+  readOnlyHint: true,
+  destructiveHint: false,
+  openWorldHint: true,
+};
 // Actions on a page can have effects (submit a form, delete an item)
 const ACTION: ToolAnnotations = { readOnlyHint: false, openWorldHint: true };
 
@@ -99,9 +105,13 @@ export const tools: ToolDefinition[] = [
   defineTool({
     name: 'browser_navigate',
     title: 'Navigate',
-    description: 'Open a URL in the agent tab (or in the tab given with tabId). The agent tab is separate from the tabs of the user.',
+    description:
+      'Open a URL in the agent tab (or in the tab given with tabId). The agent tab is separate from the tabs of the user.',
     inputSchema: {
-      url: z.string().min(1).describe('URL to open. "https://" is added when there is no protocol.'),
+      url: z
+        .string()
+        .min(1)
+        .describe('URL to open. "https://" is added when there is no protocol.'),
       tabId: tabIdSchema,
     },
     annotations: ACTION,
@@ -173,37 +183,56 @@ export const tools: ToolDefinition[] = [
     name: 'browser_fill',
     title: 'Fill',
     description: 'Clear an input or textarea, then type a text into it.',
-    inputSchema: { selector: selectorSchema, text: z.string().describe('Text to put in the field'), tabId: tabIdSchema },
+    inputSchema: {
+      selector: selectorSchema,
+      text: z.string().describe('Text to put in the field'),
+      tabId: tabIdSchema,
+    },
     annotations: ACTION,
-    run: async (client, { selector, text, tabId }) => jsonResult(await client.fill(selector, text, { tabId })),
+    run: async (client, { selector, text, tabId }) =>
+      jsonResult(await client.fill(selector, text, { tabId })),
   }),
   defineTool({
     name: 'browser_type',
     title: 'Type',
     description: 'Type a text into an element, after its current value.',
-    inputSchema: { selector: selectorSchema, text: z.string().describe('Text to type'), tabId: tabIdSchema },
+    inputSchema: {
+      selector: selectorSchema,
+      text: z.string().describe('Text to type'),
+      tabId: tabIdSchema,
+    },
     annotations: ACTION,
-    run: async (client, { selector, text, tabId }) => jsonResult(await client.type(selector, text, { tabId })),
+    run: async (client, { selector, text, tabId }) =>
+      jsonResult(await client.type(selector, text, { tabId })),
   }),
   defineTool({
     name: 'browser_press_key',
     title: 'Press key',
-    description: 'Press a key or a key combination, for example "Enter", "Tab", "Escape" or "Control+a".',
+    description:
+      'Press a key or a key combination, for example "Enter", "Tab", "Escape" or "Control+a".',
     inputSchema: {
       key: z.string().min(1).describe('Key name, with optional modifiers ("Control+a")'),
-      selector: selectorSchema.optional().describe('Element to focus first. Default: the focused element.'),
+      selector: selectorSchema
+        .optional()
+        .describe('Element to focus first. Default: the focused element.'),
       tabId: tabIdSchema,
     },
     annotations: ACTION,
-    run: async (client, { key, selector, tabId }) => jsonResult(await client.press(key, selector ?? null, { tabId })),
+    run: async (client, { key, selector, tabId }) =>
+      jsonResult(await client.press(key, selector ?? null, { tabId })),
   }),
   defineTool({
     name: 'browser_select_option',
     title: 'Select option',
     description: 'Select an option of a <select> element, by value or by visible text.',
-    inputSchema: { selector: selectorSchema, value: z.string().describe('Option value or text'), tabId: tabIdSchema },
+    inputSchema: {
+      selector: selectorSchema,
+      value: z.string().describe('Option value or text'),
+      tabId: tabIdSchema,
+    },
     annotations: ACTION,
-    run: async (client, { selector, value, tabId }) => jsonResult(await client.select(selector, value, { tabId })),
+    run: async (client, { selector, value, tabId }) =>
+      jsonResult(await client.select(selector, value, { tabId })),
   }),
   defineTool({
     name: 'browser_set_checked',
@@ -216,7 +245,11 @@ export const tools: ToolDefinition[] = [
     },
     annotations: ACTION,
     run: async (client, { selector, checked, tabId }) =>
-      jsonResult(checked ? await client.check(selector, { tabId }) : await client.uncheck(selector, { tabId })),
+      jsonResult(
+        checked
+          ? await client.check(selector, { tabId })
+          : await client.uncheck(selector, { tabId }),
+      ),
   }),
   defineTool({
     name: 'browser_hover',
@@ -233,7 +266,9 @@ export const tools: ToolDefinition[] = [
     inputSchema: {
       direction: z.enum(['up', 'down', 'left', 'right']).optional().describe('Direction to scroll'),
       amount: z.number().int().positive().optional().describe('Distance in pixels (default: 100)'),
-      selector: selectorSchema.optional().describe('Element to scroll into view (instead of a direction)'),
+      selector: selectorSchema
+        .optional()
+        .describe('Element to scroll into view (instead of a direction)'),
       tabId: tabIdSchema,
     },
     annotations: ACTION,
@@ -261,7 +296,8 @@ export const tools: ToolDefinition[] = [
   defineTool({
     name: 'browser_get_html',
     title: 'Get HTML',
-    description: 'Get the HTML of an element, or of the page when there is no selector. Prefer browser_snapshot or browser_get_text: HTML is long.',
+    description:
+      'Get the HTML of an element, or of the page when there is no selector. Prefer browser_snapshot or browser_get_text: HTML is long.',
     inputSchema: { selector: selectorSchema.optional(), tabId: tabIdSchema },
     annotations: READ_ONLY,
     run: async (client, { selector, tabId }) => {
@@ -276,13 +312,18 @@ export const tools: ToolDefinition[] = [
     description: 'Get the value of an input, select or textarea.',
     inputSchema: { selector: selectorSchema, tabId: tabIdSchema },
     annotations: READ_ONLY,
-    run: async (client, { selector, tabId }) => jsonResult(await client.getValue(selector, { tabId })),
+    run: async (client, { selector, tabId }) =>
+      jsonResult(await client.getValue(selector, { tabId })),
   }),
   defineTool({
     name: 'browser_get_attribute',
     title: 'Get attribute',
     description: 'Get the value of an attribute of an element (for example "href").',
-    inputSchema: { selector: selectorSchema, attribute: z.string().min(1).describe('Attribute name'), tabId: tabIdSchema },
+    inputSchema: {
+      selector: selectorSchema,
+      attribute: z.string().min(1).describe('Attribute name'),
+      tabId: tabIdSchema,
+    },
     annotations: READ_ONLY,
     run: async (client, { selector, attribute, tabId }) =>
       jsonResult(await client.getAttribute(selector, attribute, { tabId })),
@@ -294,14 +335,18 @@ export const tools: ToolDefinition[] = [
     inputSchema: { tabId: tabIdSchema },
     annotations: READ_ONLY,
     run: async (client, { tabId }) => {
-      const [{ url }, { title }] = await Promise.all([client.getUrl({ tabId }), client.getTitle({ tabId })]);
+      const [{ url }, { title }] = await Promise.all([
+        client.getUrl({ tabId }),
+        client.getTitle({ tabId }),
+      ]);
       return jsonResult({ url, title });
     },
   }),
   defineTool({
     name: 'browser_query',
     title: 'Query elements',
-    description: 'Count the elements that match a CSS selector, and get a short description of each.',
+    description:
+      'Count the elements that match a CSS selector, and get a short description of each.',
     inputSchema: { selector: z.string().min(1).describe('CSS selector'), tabId: tabIdSchema },
     annotations: READ_ONLY,
     run: async (client, { selector, tabId }) => jsonResult(await client.query(selector, { tabId })),
@@ -334,10 +379,18 @@ export const tools: ToolDefinition[] = [
       'Find an element by ARIA role, text, label or placeholder, and get its ref. Use the ref as a selector in the other tools.',
     inputSchema: {
       by: z.enum(['role', 'text', 'label', 'placeholder']).describe('How to find the element'),
-      value: z.string().min(1).describe('Role (for example "button"), text, label or placeholder to find'),
+      value: z
+        .string()
+        .min(1)
+        .describe('Role (for example "button"), text, label or placeholder to find'),
       name: z.string().optional().describe('Accessible name (only with by: "role")'),
       exact: z.boolean().optional().describe('Match the text exactly (only with by: "text")'),
-      index: z.number().int().min(0).optional().describe('Index of the match to use when there are several (default: 0)'),
+      index: z
+        .number()
+        .int()
+        .min(0)
+        .optional()
+        .describe('Index of the match to use when there are several (default: 0)'),
       tabId: tabIdSchema,
     },
     annotations: READ_ONLY,
@@ -357,7 +410,8 @@ export const tools: ToolDefinition[] = [
   defineTool({
     name: 'browser_screenshot',
     title: 'Screenshot',
-    description: 'Take a PNG screenshot of the tab. Fox Pilot can capture the agent tab when the user does not see it.',
+    description:
+      'Take a PNG screenshot of the tab. Fox Pilot can capture the agent tab when the user does not see it.',
     inputSchema: { tabId: tabIdSchema },
     annotations: READ_ONLY,
     run: async (client, { tabId }) => {
@@ -373,7 +427,9 @@ export const tools: ToolDefinition[] = [
       if (!match) {
         return errorResult('Unexpected screenshot format');
       }
-      return { content: [{ type: 'image', mimeType: match[1] ?? 'image/png', data: match[2] ?? '' }] };
+      return {
+        content: [{ type: 'image', mimeType: match[1] ?? 'image/png', data: match[2] ?? '' }],
+      };
     },
   }),
 
@@ -392,12 +448,27 @@ export const tools: ToolDefinition[] = [
   defineTool({
     name: 'browser_wait_for',
     title: 'Wait',
-    description: 'Wait until an element is in the page, until a text is in the page, or for a duration. Give one of selector, text or ms.',
+    description:
+      'Wait until an element is in the page, until a text is in the page, or for a duration. Give one of selector, text or ms.',
     inputSchema: {
-      selector: selectorSchema.optional().describe('CSS selector or ref of the element to wait for'),
+      selector: selectorSchema
+        .optional()
+        .describe('CSS selector or ref of the element to wait for'),
       text: z.string().optional().describe('Text to wait for'),
-      ms: z.number().int().min(0).max(25000).optional().describe('Duration to wait, in milliseconds'),
-      timeout: z.number().int().positive().max(25000).optional().describe('Maximum wait for selector or text, in milliseconds (default: 25000)'),
+      ms: z
+        .number()
+        .int()
+        .min(0)
+        .max(25000)
+        .optional()
+        .describe('Duration to wait, in milliseconds'),
+      timeout: z
+        .number()
+        .int()
+        .positive()
+        .max(25000)
+        .optional()
+        .describe('Maximum wait for selector or text, in milliseconds (default: 25000)'),
       tabId: tabIdSchema,
     },
     annotations: READ_ONLY,
@@ -420,7 +491,8 @@ export const tools: ToolDefinition[] = [
   defineTool({
     name: 'browser_tabs',
     title: 'List tabs',
-    description: 'List the open tabs. The agent tab has "agent": true. Also returns the tab mode and the agent tab ID.',
+    description:
+      'List the open tabs. The agent tab has "agent": true. Also returns the tab mode and the agent tab ID.',
     inputSchema: {},
     annotations: READ_ONLY,
     run: async (client) => {
@@ -431,7 +503,8 @@ export const tools: ToolDefinition[] = [
   defineTool({
     name: 'browser_tab_new',
     title: 'New tab',
-    description: 'Open a new tab for the agent and make it the agent tab. The tab does not become active in the window of the user.',
+    description:
+      'Open a new tab for the agent and make it the agent tab. The tab does not become active in the window of the user.',
     inputSchema: { url: z.string().optional().describe('URL to open (default: about:blank)') },
     annotations: ACTION,
     run: async (client, { url }) => jsonResult(await client.newTab(url)),
@@ -448,7 +521,13 @@ export const tools: ToolDefinition[] = [
     name: 'browser_tab_close',
     title: 'Close tab',
     description: 'Close a tab. Default: the agent tab.',
-    inputSchema: { tabId: z.number().int().optional().describe('ID of the tab to close (default: the agent tab)') },
+    inputSchema: {
+      tabId: z
+        .number()
+        .int()
+        .optional()
+        .describe('ID of the tab to close (default: the agent tab)'),
+    },
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
     run: async (client, { tabId }) => jsonResult(await client.closeTab(tabId)),
   }),
@@ -470,11 +549,14 @@ export const tools: ToolDefinition[] = [
           z.object({
             method: z.string().min(1).describe('Client method name'),
             params: z.record(z.string(), z.unknown()).optional().describe('Method params'),
-          })
+          }),
         )
         .min(1)
         .describe('Commands to run in sequence'),
-      stopOnError: z.boolean().optional().describe('Skip the commands after the first failure (default: false)'),
+      stopOnError: z
+        .boolean()
+        .optional()
+        .describe('Skip the commands after the first failure (default: false)'),
       tabId: tabIdSchema,
     },
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },

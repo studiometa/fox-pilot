@@ -16,7 +16,9 @@ export async function tab(args: string[]): Promise<void> {
     } else {
       tabs.forEach((t, i) => {
         const marker = t.agent ? '→' : ' ';
-        console.log(`${marker} [${i}] ${t.title} (${t.url}) id=${t.id}${t.agent ? ' [agent]' : t.locked ? ' [locked]' : ''}`);
+        console.log(
+          `${marker} [${i}] ${t.title} (${t.url}) id=${t.id}${t.agent ? ' [agent]' : t.locked ? ' [locked]' : ''}`,
+        );
       });
     }
     return;

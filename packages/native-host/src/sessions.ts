@@ -30,9 +30,7 @@ export function parseSessionName(value?: unknown): string | null {
     return null;
   }
   if (typeof value !== 'string' || !SESSION_NAME_PATTERN.test(value)) {
-    throw new Error(
-      'Invalid session name. Use 1 to 64 letters, digits, "_", "-" or "."'
-    );
+    throw new Error('Invalid session name. Use 1 to 64 letters, digits, "_", "-" or "."');
   }
   return value;
 }

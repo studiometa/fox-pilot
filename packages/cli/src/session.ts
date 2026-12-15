@@ -29,7 +29,7 @@ export function getDefaultSessionName(command?: string): string {
 export function resolveSessionName(
   flag?: string | boolean,
   env: string | undefined = process.env.FOX_PILOT_SESSION,
-  defaultName: string = DEFAULT_CLI_SESSION
+  defaultName: string = DEFAULT_CLI_SESSION,
 ): string {
   if (typeof flag === 'string' && flag !== '') {
     return flag;

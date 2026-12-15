@@ -29,9 +29,13 @@ describe('getListenOptions', () => {
   });
 
   it('rejects a port that is not a port number', () => {
-    expect(() => getListenOptions({ FOX_PILOT_PORT: 'abc' })).toThrow('Invalid FOX_PILOT_PORT: abc');
+    expect(() => getListenOptions({ FOX_PILOT_PORT: 'abc' })).toThrow(
+      'Invalid FOX_PILOT_PORT: abc',
+    );
     expect(() => getListenOptions({ FOX_PILOT_PORT: '0' })).toThrow('Invalid FOX_PILOT_PORT: 0');
-    expect(() => getListenOptions({ FOX_PILOT_PORT: '70000' })).toThrow('Invalid FOX_PILOT_PORT: 70000');
+    expect(() => getListenOptions({ FOX_PILOT_PORT: '70000' })).toThrow(
+      'Invalid FOX_PILOT_PORT: 70000',
+    );
   });
 });
 
@@ -43,7 +47,14 @@ describe('isLoopbackAddress', () => {
   });
 
   it('rejects other addresses', () => {
-    for (const host of ['0.0.0.0', '100.64.0.1', '192.168.1.10', '::', 'fd7a:115c:a1e0::1', 'my-laptop']) {
+    for (const host of [
+      '0.0.0.0',
+      '100.64.0.1',
+      '192.168.1.10',
+      '::',
+      'fd7a:115c:a1e0::1',
+      'my-laptop',
+    ]) {
       expect(isLoopbackAddress(host)).toBe(false);
     }
   });
@@ -52,7 +63,9 @@ describe('isLoopbackAddress', () => {
 describe('formatServerUrl', () => {
   it('formats IPv4 and IPv6 addresses', () => {
     expect(formatServerUrl({ hostname: '127.0.0.1', port: 9222 })).toBe('ws://127.0.0.1:9222');
-    expect(formatServerUrl({ hostname: 'fd7a:115c:a1e0::1', port: 9222 })).toBe('ws://[fd7a:115c:a1e0::1]:9222');
+    expect(formatServerUrl({ hostname: 'fd7a:115c:a1e0::1', port: 9222 })).toBe(
+      'ws://[fd7a:115c:a1e0::1]:9222',
+    );
   });
 });
 
