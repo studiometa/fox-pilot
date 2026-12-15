@@ -107,7 +107,7 @@
     const { action, params, refBase } = message;
     initRefs(refBase);
 
-    handleAction(action, params || {})
+    runAction(action, params || {})
       .then((result) => {
         sendResponse({ __foxPilotResult: result, __foxPilotRefCounter: refCounter });
       })
@@ -125,6 +125,107 @@
     // Return true to indicate async response
     return true;
   });
+
+  /** Actions that accept the `observe` option */
+  const OBSERVABLE_ACTIONS = new Set([
+    'click',
+    'type',
+    'fill',
+    'press',
+    'select',
+    'check',
+    'uncheck',
+    'hover',
+    'scroll',
+  ]);
+
+  /**
+   * Run an action. With `observe`, add the snapshot delta that the action
+   * caused (`observed`) to the result.
+   * @param {string} action
+   * @param {object} params
+   * @returns {Promise<any>}
+   */
+  async function runAction(action, params) {
+    const { observe, ...actionParams } = params;
+    if (!observe || !OBSERVABLE_ACTIONS.has(action)) {
+      return handleAction(action, actionParams);
+    }
+
+    const snapshotOptions = normalizeSnapshotOptions(typeof observe === 'object' ? observe : {});
+    const before = buildSnapshot(snapshotOptions);
+
+    const result = await handleAction(action, actionParams);
+    const { navigated } = await waitForSettle();
+
+    if (navigated) {
+      return {
+        ...result,
+        observed: {
+          navigated: true,
+          added: [],
+          removed: [],
+          changed: [],
+          text: '(the page navigates: take a new snapshot)',
+        },
+      };
+    }
+
+    const after = buildSnapshot(snapshotOptions);
+    lastSnapshots.set(snapshotKey(snapshotOptions), after.lines);
+    const delta = diffSnapshots(before.lines, after.lines);
+
+    return { ...result, observed: { ...delta, text: formatDelta(delta) } };
+  }
+
+  /** Time (ms) without DOM change after which the page is settled */
+  const SETTLE_QUIET_TIME = 150;
+  /** Maximum time (ms) to wait for the page to settle */
+  const SETTLE_MAX_TIME = 1500;
+
+  /**
+   * Wait until the DOM does not change for a short time, or the page starts
+   * to unload
+   * @returns {Promise<{ navigated: boolean }>}
+   */
+  function waitForSettle() {
+    return new Promise((resolve) => {
+      let quietTimer = null;
+      let observer = null;
+
+      const done = (navigated) => {
+        clearTimeout(quietTimer);
+        clearTimeout(maxTimer);
+        if (observer) {
+          observer.disconnect();
+        }
+        if (typeof window.removeEventListener === 'function') {
+          window.removeEventListener('pagehide', onPageHide);
+        }
+        resolve({ navigated });
+      };
+      const onPageHide = () => done(true);
+      const restartQuietTimer = () => {
+        clearTimeout(quietTimer);
+        quietTimer = setTimeout(() => done(false), SETTLE_QUIET_TIME);
+      };
+      const maxTimer = setTimeout(() => done(false), SETTLE_MAX_TIME);
+
+      if (typeof window.addEventListener === 'function') {
+        window.addEventListener('pagehide', onPageHide);
+      }
+      if (typeof MutationObserver === 'function') {
+        observer = new MutationObserver(restartQuietTimer);
+        observer.observe(document.documentElement, {
+          attributes: true,
+          childList: true,
+          characterData: true,
+          subtree: true,
+        });
+      }
+      restartQuietTimer();
+    });
+  }
 
   /**
    * Route action to appropriate handler
