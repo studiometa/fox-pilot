@@ -49,6 +49,7 @@ new FoxPilotClient(options?: ClientOptions)
 | `token` | `string` | Auto-detected | Authentication token |
 | `tabMode` | `'window' \| 'group'` | Extension setting | Tab mode for this session (see [Agent Tab](#agent-tab)) |
 | `tabId` | `number` | Agent tab | Default tab for all commands |
+| `session` | `string` | `FOX_PILOT_SESSION` or anonymous | Session name (see [Sessions](#sessions)) |
 
 The token is automatically read from:
 1. `FOX_PILOT_TOKEN` environment variable
@@ -65,7 +66,7 @@ There are two tab modes:
 | `window` (default) | The agent tab opens in a separate window, without focus. Later agent tabs open in the same window. |
 | `group` | The agent tab opens as a background tab in your current window, in a tab group named "Fox Pilot". |
 
-Set the default mode in the extension popup. Override it for one session with the `tabMode` option or with `setTabMode()`. The mode applies when the extension creates an agent tab. If you close the agent tab or its window, the next command opens a new one.
+Set the default mode in the extension popup. Override it for one session with the `tabMode` option or with `setTabMode()`. The mode applies when the extension creates an agent tab. If you close the agent tab or its window, commands fail with `TAB_GONE` until `navigate()` or `newTab()` opens a new agent tab.
 
 ```typescript
 const client = new FoxPilotClient({ tabMode: 'group' });
@@ -80,6 +81,26 @@ To target another tab, give `tabId` as the last argument (or in the options obje
 await client.click('#button', { tabId: 12 });
 await client.screenshot({ tabId: 12 });
 ```
+
+### Sessions
+
+Each client works in a session, and each session has its own agent tab. Several agents can work in the same Firefox at the same time without conflicts.
+
+- Without a session name, the client gets an anonymous session. The session ends when the client disconnects.
+- With a session name (`session` option or `FOX_PILOT_SESSION` environment variable), all clients with the same name share the same agent tab, also in different processes. When the last client of the session disconnects, the session keeps its tab for the next client with the same name.
+- A session cannot use the agent tab of another connected session: commands fail with `TAB_LOCKED`.
+- When the last client of a session disconnects, the agent tab stays open and is no longer locked.
+
+A session name has 1 to 64 letters, digits, `_`, `-` or `.`.
+
+```typescript
+const client = new FoxPilotClient({ session: 'my-agent' });
+await client.connect();
+client.getSession(): string | null       // session ID given by the server
+await client.releaseSession(): Promise<{ success: boolean }>
+```
+
+`releaseSession()` ends the session: its agent tab stays open and is no longer locked, and the next command opens a new agent tab.
 
 ### Connection
 
@@ -106,7 +127,7 @@ await client.newTab(url?: string): Promise<{ tabId: number }>
 await client.closeTab(tabId?: number): Promise<{ success: boolean }>
 ```
 
-- `getTabs()` lists all tabs. The agent tab has `agent: true`.
+- `getTabs()` lists all tabs. The agent tab of the session has `agent: true`. The agent tabs of other sessions have `locked: true`.
 - `switchTab()` makes a tab the agent tab. It does not activate the tab, so your view does not change.
 - `newTab()` opens a tab for the agent (per tab mode, never active in your window) and makes it the agent tab.
 - `closeTab()` closes the agent tab when you give no `tabId`.
@@ -237,6 +258,9 @@ Common error codes:
 - `TAB_NOT_FOUND` - No tab with the given `tabId`
 - `NO_AGENT_TAB` - `closeTab()` without `tabId` and there is no agent tab
 - `INVALID_TAB_MODE` - The tab mode is not `window` or `group`
+- `INVALID_SESSION` - The session name is not valid
+- `TAB_LOCKED` - The tab is the agent tab of another session
+- `TAB_GONE` - The agent tab of the session was closed. `navigate()` or `newTab()` opens a new one
 - `CONNECTION_CLOSED` - WebSocket connection lost
 
 ## License
