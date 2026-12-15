@@ -2060,3 +2060,107 @@ describe('background containers', () => {
     expect(tabs[0].cookieStoreId).toBe('firefox-default');
   });
 });
+
+describe('background batch', () => {
+  let env: ReturnType<typeof loadBackground>;
+
+  beforeEach(() => {
+    env = loadBackground();
+  });
+
+  it('runs the commands in sequence and returns each result', async () => {
+    const order: string[] = [];
+    env.browser.tabs.update.mockImplementationOnce(async (id: number, props: { url: string }) => {
+      order.push('navigate');
+      return { id, ...props };
+    });
+    env.browser.tabs.sendMessage.mockImplementation(async (_id: number, message: { action: string }) => {
+      order.push(message.action);
+      return { success: true };
+    });
+
+    const result = await env.run('batch', {
+      commands: [
+        { method: 'navigate', params: { url: 'https://example.com', waitUntil: 'none' } },
+        { method: 'click', params: { selector: '#button' } },
+        { method: 'getText', params: { selector: 'h1' } },
+      ],
+    });
+
+    expect(order).toEqual(['navigate', 'click', 'getText']);
+    expect(result.success).toBe(true);
+    expect(result.results).toHaveLength(3);
+    expect(result.results[0]).toMatchObject({ index: 0, method: 'navigate', success: true });
+    expect(result.results[1]).toMatchObject({ index: 1, method: 'click', success: true, result: { success: true } });
+  });
+
+  it('continues after an error by default', async () => {
+    env.browser.tabs.sendMessage.mockResolvedValueOnce({
+      error: { code: 'ELEMENT_NOT_FOUND', message: 'Element not found: #missing' },
+    });
+
+    const result = await env.run('batch', {
+      commands: [
+        { method: 'click', params: { selector: '#missing' } },
+        { method: 'getTitle' },
+      ],
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.results[0]).toMatchObject({
+      success: false,
+      error: { code: 'ELEMENT_NOT_FOUND', message: 'Element not found: #missing' },
+    });
+    expect(result.results[1]).toMatchObject({ method: 'getTitle', success: true });
+  });
+
+  it('skips the commands after the first error with stopOnError', async () => {
+    const result = await env.run('batch', {
+      stopOnError: true,
+      commands: [
+        { method: 'getUrl' },
+        { method: 'unknownCommand' },
+        { method: 'click', params: { selector: '#button' } },
+      ],
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.results[0].success).toBe(true);
+    expect(result.results[1]).toMatchObject({ success: false, error: { code: 'UNKNOWN_METHOD' } });
+    expect(result.results[2]).toEqual({ index: 2, method: 'click', success: false, skipped: true });
+    expect(env.browser.tabs.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('applies the batch tabId to commands without their own', async () => {
+    const other = await env.browser.tabs.create({ url: 'https://other.example', active: false });
+
+    await env.run('batch', {
+      tabId: 1,
+      commands: [
+        { method: 'click', params: { selector: '#a' } },
+        { method: 'click', params: { selector: '#b', tabId: other.id } },
+      ],
+    });
+
+    expect(env.browser.tabs.sendMessage).toHaveBeenNthCalledWith(
+      1, 1, { action: 'click', params: { selector: '#a' }, refBase: 1 }, { frameId: 0 }
+    );
+    expect(env.browser.tabs.sendMessage).toHaveBeenNthCalledWith(
+      2, other.id, { action: 'click', params: { selector: '#b' }, refBase: 1 }, { frameId: 0 }
+    );
+    expect(env.browser.windows.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects nested batches and commands without a method', async () => {
+    const result = await env.run('batch', {
+      commands: [{ method: 'batch', params: { commands: [] } }, {}],
+    });
+
+    expect(result.results[0].error.code).toBe('INVALID_PARAMS');
+    expect(result.results[1].error.code).toBe('INVALID_PARAMS');
+  });
+
+  it('fails without a commands array', async () => {
+    await expect(env.run('batch', {})).rejects.toMatchObject({ code: 'INVALID_PARAMS' });
+  });
+});
