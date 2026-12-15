@@ -225,29 +225,41 @@ async function executeCommand(method, params, sessionId) {
 // Navigation Commands
 // ============================================================================
 
-async function navigate({ url, ...target }) {
+// Navigation commands wait for the page load: `waitUntil` is "load"
+// (default), "domcontentloaded", "commit" or "none".
+
+async function navigate({ url, waitUntil, timeout, ...target }) {
   // navigate opens a new tab when the session tab was closed
   const tab = await getTargetTab(target, { recreate: true });
-  await browser.tabs.update(tab.id, { url });
-  return { success: true, tabId: tab.id };
+  return navigateAndWait(tab.id, () => browser.tabs.update(tab.id, { url }), {
+    waitUntil,
+    timeout,
+    // A new agent tab loads about:blank first: ignore this load
+    ignoreUrl: (eventUrl) => eventUrl === 'about:blank' && url !== 'about:blank',
+  });
 }
 
-async function back(target = {}) {
+async function back({ waitUntil, timeout, ...target } = {}) {
   const tab = await getTargetTab(target);
-  await browser.tabs.goBack(tab.id);
-  return { success: true };
+  return navigateAndWait(tab.id, () => browser.tabs.goBack(tab.id), {
+    waitUntil,
+    timeout,
+    startTimeout: HISTORY_NAVIGATION_START_TIMEOUT,
+  });
 }
 
-async function forward(target = {}) {
+async function forward({ waitUntil, timeout, ...target } = {}) {
   const tab = await getTargetTab(target);
-  await browser.tabs.goForward(tab.id);
-  return { success: true };
+  return navigateAndWait(tab.id, () => browser.tabs.goForward(tab.id), {
+    waitUntil,
+    timeout,
+    startTimeout: HISTORY_NAVIGATION_START_TIMEOUT,
+  });
 }
 
-async function reload(target = {}) {
+async function reload({ waitUntil, timeout, ...target } = {}) {
   const tab = await getTargetTab(target);
-  await browser.tabs.reload(tab.id);
-  return { success: true };
+  return navigateAndWait(tab.id, () => browser.tabs.reload(tab.id), { waitUntil, timeout });
 }
 
 async function getTabs({ session } = {}) {
@@ -508,6 +520,222 @@ async function waitForText({ text, timeout = 30000, ...target }) {
 async function wait({ ms }) {
   await new Promise((resolve) => setTimeout(resolve, ms));
   return { success: true };
+}
+
+// ============================================================================
+// Page Load Tracking
+// ============================================================================
+
+/** Default timeout (ms) of navigations and waits */
+const DEFAULT_WAIT_TIMEOUT = 30000;
+/** back/forward without history do nothing: stop waiting after this time (ms) */
+const HISTORY_NAVIGATION_START_TIMEOUT = 2000;
+/** Time (ms) to wait for a new navigation after a navigation error */
+const NAVIGATION_ERROR_GRACE = 1000;
+
+const WAIT_UNTIL_VALUES = ['load', 'domcontentloaded', 'commit', 'none'];
+
+/** Order of the load states of a page */
+const LOAD_STATE_RANK = {
+  loading: 0,
+  commit: 1,
+  domcontentloaded: 2,
+  load: 3,
+};
+
+/** Load state of the top frame of each tab, from webNavigation events */
+const tabLoadStates = new Map();
+
+/** Functions called with (type, details) for each top frame navigation event */
+const navigationListeners = new Set();
+
+/**
+ * Record a navigation event of a top frame and notify the waiting commands
+ * @param {'loading' | 'commit' | 'domcontentloaded' | 'load' | 'error' | 'samedocument'} type
+ * @param {{ tabId: number, frameId: number, url?: string, error?: string }} details
+ */
+function handleNavigationEvent(type, details) {
+  if (details.frameId !== 0) {
+    return;
+  }
+
+  if (type in LOAD_STATE_RANK) {
+    tabLoadStates.set(details.tabId, type);
+  }
+
+  for (const listener of [...navigationListeners]) {
+    listener(type, details);
+  }
+}
+
+/**
+ * Check the waitUntil value of a navigation
+ * @param {string} [value]
+ * @returns {'load' | 'domcontentloaded' | 'commit' | 'none'}
+ */
+function resolveWaitUntil(value) {
+  if (value === undefined || value === null) {
+    return 'load';
+  }
+  if (!WAIT_UNTIL_VALUES.includes(value)) {
+    throw createError(
+      'INVALID_WAIT_UNTIL',
+      `Invalid waitUntil: ${value}. Use one of: ${WAIT_UNTIL_VALUES.join(', ')}`
+    );
+  }
+  return value;
+}
+
+/**
+ * Timeout in ms, with the default for a missing or invalid value
+ * @param {unknown} value
+ * @returns {number}
+ */
+function resolveTimeout(value) {
+  const timeout = Number(value);
+  return value !== undefined && value !== null && Number.isFinite(timeout) && timeout >= 0
+    ? timeout
+    : DEFAULT_WAIT_TIMEOUT;
+}
+
+/**
+ * Start a navigation and wait until the top frame of the tab reaches the
+ * load state of `waitUntil`. The listeners are set before the navigation
+ * starts, so that no event is lost.
+ *
+ * @param {number} tabId
+ * @param {() => Promise<unknown>} trigger - Starts the navigation
+ * @param {object} options
+ * @param {string} [options.waitUntil] - "load", "domcontentloaded", "commit" or "none"
+ * @param {number} [options.timeout] - Timeout in ms (default 30000)
+ * @param {number} [options.startTimeout] - Stop waiting (navigated: false)
+ *   when no navigation starts within this time
+ * @param {(url: string) => boolean} [options.ignoreUrl] - Ignore the events of these URLs
+ * @returns {Promise<{ success: true, tabId: number, url?: string, title?: string, navigated?: false }>}
+ */
+async function navigateAndWait(tabId, trigger, { waitUntil, timeout, startTimeout, ignoreUrl = () => false } = {}) {
+  const mode = resolveWaitUntil(waitUntil);
+  const timeoutMs = resolveTimeout(timeout);
+
+  const result = async (extra = {}) => {
+    const tab = await getTabById(tabId);
+    return { success: true, tabId, url: tab.url, title: tab.title, ...extra };
+  };
+
+  if (mode === 'none') {
+    await trigger();
+    return result();
+  }
+
+  const target = LOAD_STATE_RANK[mode];
+  let finish = () => {};
+
+  const done = new Promise((resolve, reject) => {
+    let started = false;
+    let navigationError = null;
+    let errorTimer = null;
+
+    const timer = setTimeout(() => {
+      finish(createError('TIMEOUT', `Timeout ${timeoutMs}ms waiting for "${mode}"`));
+    }, timeoutMs);
+
+    const startTimer = startTimeout
+      ? setTimeout(() => {
+          if (!started) {
+            finish(null, { navigated: false });
+          }
+        }, startTimeout)
+      : null;
+
+    const reached = () => {
+      if (navigationError) {
+        finish(createError('NAVIGATION_FAILED', `Navigation failed: ${navigationError}`));
+      } else {
+        finish(null, {});
+      }
+    };
+
+    const onNavigation = (type, details) => {
+      if (details.tabId !== tabId) {
+        return;
+      }
+      if (details.url && ignoreUrl(details.url)) {
+        return;
+      }
+
+      if (type === 'error') {
+        if (!started) {
+          return;
+        }
+        navigationError = details.error || 'unknown error';
+        clearTimeout(errorTimer);
+        errorTimer = setTimeout(reached, NAVIGATION_ERROR_GRACE);
+        return;
+      }
+
+      if (type === 'samedocument') {
+        // Hash or history.pushState navigation: no page load
+        if (!started) {
+          finish(null, {});
+        }
+        return;
+      }
+
+      if (type === 'loading' || type === 'commit') {
+        started = true;
+        if (type === 'commit' && navigationError) {
+          // A new navigation replaces the failed one
+          navigationError = null;
+          clearTimeout(errorTimer);
+        }
+      }
+
+      if (started && LOAD_STATE_RANK[type] >= target) {
+        reached();
+      }
+    };
+
+    const onUpdated = (updatedTabId, changeInfo, tab) => {
+      if (updatedTabId !== tabId) {
+        return;
+      }
+      const url = changeInfo.url || (tab && tab.url);
+      if (url && ignoreUrl(url)) {
+        return;
+      }
+
+      if (changeInfo.status === 'loading' || changeInfo.url) {
+        started = true;
+      }
+      if (started && changeInfo.status === 'complete') {
+        reached();
+      }
+    };
+
+    finish = (error, value) => {
+      clearTimeout(timer);
+      clearTimeout(startTimer);
+      clearTimeout(errorTimer);
+      navigationListeners.delete(onNavigation);
+      browser.tabs.onUpdated.removeListener(onUpdated);
+      if (error) {
+        reject(error);
+      } else {
+        resolve(value);
+      }
+    };
+
+    navigationListeners.add(onNavigation);
+    browser.tabs.onUpdated.addListener(onUpdated);
+  });
+
+  try {
+    await trigger();
+  } catch (error) {
+    finish(error);
+  }
+
+  return result(await done);
 }
 
 // ============================================================================
@@ -1058,6 +1286,28 @@ if (browser.windows.onFocusChanged) {
       windowFocusOrder.set(windowId, windowFocusCount);
     }
   });
+}
+
+browser.tabs.onRemoved.addListener((tabId) => {
+  tabLoadStates.delete(tabId);
+});
+
+// Track the load state of the top frame of each tab
+if (browser.webNavigation) {
+  const navigationEvents = {
+    onBeforeNavigate: 'loading',
+    onCommitted: 'commit',
+    onDOMContentLoaded: 'domcontentloaded',
+    onCompleted: 'load',
+    onErrorOccurred: 'error',
+    onReferenceFragmentUpdated: 'samedocument',
+    onHistoryStateUpdated: 'samedocument',
+  };
+  for (const [event, type] of Object.entries(navigationEvents)) {
+    if (browser.webNavigation[event]) {
+      browser.webNavigation[event].addListener((details) => handleNavigationEvent(type, details));
+    }
+  }
 }
 
 if (browser.tabGroups && browser.tabGroups.onRemoved) {
