@@ -252,9 +252,17 @@ export function getSecurityOptionsFromEnv(env: Record<string, string | undefined
   return options;
 }
 
-export interface ClientOptions extends SecurityOptions {
+/** URL of the native host when neither the `url` option nor `FOX_PILOT_URL` is set */
+export const DEFAULT_URL = 'ws://localhost:9222';
 
+export interface ClientOptions extends SecurityOptions {
+  /**
+   * WebSocket URL of the native host. Default: `FOX_PILOT_URL` environment
+   * variable, else `ws://localhost:9222`. Set it to reach Firefox on another
+   * machine, for example `ws://my-laptop.example-tailnet.ts.net:9222`.
+   */
   url?: string;
+  /** Authentication token. Default: `FOX_PILOT_TOKEN`, else the config file */
   token?: string;
   /**
    * Tab mode for this session. Overrides the default mode set in the
@@ -699,7 +707,8 @@ export class FoxPilotClient {
   private eventHandlers = new Map<string, Array<(data: unknown) => void>>();
 
   constructor(options: ClientOptions = {}) {
-    this.url = options.url || 'ws://localhost:9222';
+    // URL priority: explicit option > env var > localhost
+    this.url = options.url || process.env.FOX_PILOT_URL || DEFAULT_URL;
 
     // Token priority: explicit option > env var > config file
     const token = options.token || getAuthToken();

@@ -90,6 +90,30 @@ describe('FoxPilotClient', () => {
       expect(client).toBeDefined();
     });
 
+    const urlOf = (client: FoxPilotClient) => (client as unknown as { url: string }).url;
+
+    it('should use FOX_PILOT_URL without a url option', () => {
+      process.env.FOX_PILOT_URL = 'ws://my-laptop.example-tailnet.ts.net:9222';
+      try {
+        expect(urlOf(new FoxPilotClient())).toBe('ws://my-laptop.example-tailnet.ts.net:9222');
+      } finally {
+        delete process.env.FOX_PILOT_URL;
+      }
+    });
+
+    it('should prefer the url option over FOX_PILOT_URL', () => {
+      process.env.FOX_PILOT_URL = 'ws://my-laptop.example-tailnet.ts.net:9222';
+      try {
+        expect(urlOf(new FoxPilotClient({ url: 'ws://custom:1234' }))).toBe('ws://custom:1234');
+      } finally {
+        delete process.env.FOX_PILOT_URL;
+      }
+    });
+
+    it('should connect to localhost by default', () => {
+      expect(urlOf(new FoxPilotClient())).toBe('ws://localhost:9222');
+    });
+
     it('should throw error when no token is available', () => {
       // Use an empty config directory: do not read the config file of the
       // native host installed on this machine
