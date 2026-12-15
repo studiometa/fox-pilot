@@ -62,7 +62,11 @@
   },
   "lint-staged": {
     "*.{ts,tsx,js,jsx}": [
-      "oxlint --fix"
+      "oxlint --fix",
+      "oxfmt --write"
+    ],
+    "!(package-lock).{json,md,yml,yaml}": [
+      "oxfmt --write --no-error-on-unmatched-pattern"
     ]
   }
 }

@@ -102,7 +102,7 @@ npm run format:check
 npm run typecheck
 ```
 
-Before you push, run `npm run lint && npm run typecheck && npm run test`. A pre-commit hook (husky, lint-staged) runs `oxlint --fix` on the staged files.
+Before you push, run `npm run lint && npm run format:check && npm run typecheck && npm run test`. A pre-commit hook (husky, lint-staged) runs `oxlint --fix` and `oxfmt --write` on the staged files.
 
 ## Changelog
 
