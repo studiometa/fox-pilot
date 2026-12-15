@@ -74,7 +74,10 @@ fox-pilot snapshot -c              # Compact (remove empty structural elements)
 fox-pilot snapshot -d 3            # Limit depth to 3 levels
 fox-pilot snapshot -s "#main"      # Scope to CSS selector
 fox-pilot snapshot -i -c -d 5      # Combine options
+fox-pilot snapshot -i --delta      # Only changes since the last snapshot (+ added, - removed, ~ changed)
 ```
+
+Refs are stable: an element keeps its ref in all snapshots of the page, so you can reuse refs after a new snapshot. After a navigation, old refs fail with `STALE_REF`: take a new snapshot. Links show `[href="..."]`. Controls without a name show `[hint: no name; id="..."]`, and controls with the same name show `[1 of 2] [in "Product A"]`.
 
 **Recommended:** Use `snapshot -i -c` for most cases - shows only actionable elements.
 
@@ -277,6 +280,8 @@ fox-pilot snapshot -i
 - **Always snapshot first** before interacting with unknown pages
 - **Use `-i -c` flags** on snapshot to reduce noise
 - **Prefer refs over CSS** for reliability
+- **Use `--observe -i` on actions** to see what changed (dialog opened, error shown) without a new full snapshot
+- **Use `snapshot -i --delta`** after waits to see only the changes
 - **Check `--json` output** when you need to parse results programmatically
 - **Firefox session is preserved** - your cookies, logins, and extensions work
 

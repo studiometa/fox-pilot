@@ -106,7 +106,22 @@ fox-pilot snapshot -i       # Interactive elements only
 fox-pilot snapshot -i -c    # Interactive + compact (recommended for AI)
 fox-pilot snapshot -d 5     # Limit depth to 5 levels
 fox-pilot snapshot -s "#main"  # Scope to selector
+fox-pilot snapshot -i --delta  # Only the changes since the last snapshot
 ```
+
+```
+- link "Docs" [ref=@e1] [href="/docs"]
+- button [ref=@e3] [hint: no name; id="menu"]
+- listitem "Product A" [ref=@e6]
+  - button "Add to cart" [ref=@e5] [1 of 2] [in "Product A"]
+- listitem "Product B" [ref=@e9]
+  - button "Add to cart" [ref=@e8] [2 of 2] [in "Product B"]
+```
+
+- **Stable refs**: an element keeps its ref in all the snapshots of a page. After a navigation, refs of the previous page fail with `STALE_REF`: take a new snapshot.
+- **Links** show their `href` (a path for links to the same site).
+- **Hints**: a control without a name shows its `data-testid`, `name`, `id` or `type`. Controls with the same role and name show their position (`1 of 2`) and the heading or label of their container (`in "Product A"`).
+- **Delta**: `--delta` shows only the changes since the last snapshot with the same options: `+` added, `-` removed, `~` changed.
 
 #### DOM Interaction
 
@@ -122,7 +137,10 @@ fox-pilot uncheck <selector>         # Uncheck checkbox
 fox-pilot hover <selector>           # Hover element
 fox-pilot scroll down 500            # Scroll direction + pixels
 fox-pilot scroll @e5                 # Scroll to element
+fox-pilot click @e5 --observe -i     # Click, then show what changed
 ```
+
+With `--observe`, an action (also `press`) shows the snapshot changes that it caused, for example `+ dialog "Cart" [ref=@e12]`. The changes use the snapshot options `-i` and `-c`. When the action starts a navigation, the output says so: take a new snapshot.
 
 Before `click`, `dblclick`, `fill`, `type`, `select`, `check`, `uncheck` and `hover`, Fox Pilot scrolls the element into view and checks that it is visible, enabled (not for `hover`) and not covered by another element at its center. It retries these checks for 2 seconds (`--timeout <ms>` to change), then fails with a stable error code. Use `--force` to skip the checks.
 
@@ -139,6 +157,8 @@ A click sends the full event sequence of a mouse: `pointerdown`, `mousedown`, `p
 | `INVALID_VALUE` | The input does not accept the value (for example text in a number input) |
 | `INVALID_ELEMENT` | Wrong element kind (for example `select` on an input) |
 | `STATE_NOT_CHANGED` | `check` or `uncheck` clicked, but the state did not change |
+| `STALE_REF` | The ref is from a previous page load: take a new snapshot |
+| `PAGE_UNLOADED` | The page unloaded before the response of the action (the action is not run again) |
 
 The CLI shows the code before the message, for example `✗ ELEMENT_COVERED: Element button#submit is covered by div.cookie-banner`.
 
@@ -254,7 +274,7 @@ The CLI supports multiple selector types:
 
 | Type | Example | Description |
 |------|---------|-------------|
-| Refs | `@e1`, `@e2` | Element refs from `snapshot` (recommended) |
+| Refs | `@e1`, `@e2` | Element refs from `snapshot` (recommended, stable until the page changes) |
 | CSS ID | `#submit-btn` | CSS ID selector |
 | CSS Class | `.form-input` | CSS class selector |
 | CSS Tag | `button` | CSS tag selector |
