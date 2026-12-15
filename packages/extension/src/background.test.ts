@@ -250,10 +250,10 @@ function loadBackground(options: Parameters<typeof createBrowser>[0] & { realTim
   const mock = createBrowser(options);
   const context = createContext({
     browser: mock.browser,
-    console: { log: () => {}, warn: () => {}, error: () => {} },
+    console: { log: () => null, warn: () => null, error: () => null },
     // Real timers call the global functions, so that vi.useFakeTimers() works
     setTimeout: options.realTimers ? (fn: () => void, ms?: number) => setTimeout(fn, ms) : () => 0,
-    clearTimeout: options.realTimers ? (id: ReturnType<typeof setTimeout>) => clearTimeout(id) : () => {},
+    clearTimeout: options.realTimers ? (id: ReturnType<typeof setTimeout>) => clearTimeout(id) : () => null,
   });
   runInContext(source, context);
   const run = (method: string, params: object = {}) => context.executeCommand(method, params);

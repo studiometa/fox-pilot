@@ -643,6 +643,8 @@ function handleNavigationEvent(type, details) {
     tabLoadStates.set(details.tabId, type);
   }
 
+  // Copy the listeners: a listener can remove itself.
+  // oxlint-disable-next-line unicorn/no-useless-spread
   for (const listener of [...navigationListeners]) {
     listener(type, details);
   }
@@ -790,7 +792,7 @@ async function navigateAndWait(tabId, trigger, { waitUntil, timeout, startTimeou
   }
 
   const target = LOAD_STATE_RANK[mode];
-  let finish = () => {};
+  let finish = () => null;
 
   const done = new Promise((resolve, reject) => {
     let started = false;
