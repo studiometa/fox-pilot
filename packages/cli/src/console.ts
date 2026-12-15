@@ -11,7 +11,7 @@ const LEVELS: readonly ConsoleLevel[] = ['log', 'info', 'warn', 'error', 'debug'
  *
  * @throws Error when a level is not valid
  */
-export function parseLevels(value: string | boolean | undefined): ConsoleLevel[] | undefined {
+export function parseLevels(value?: string | boolean): ConsoleLevel[] | undefined {
   if (value === undefined) {
     return undefined;
   }
