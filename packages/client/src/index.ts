@@ -100,6 +100,34 @@ export function isTabMode(value: unknown): value is TabMode {
   return typeof value === 'string' && (TAB_MODES as readonly string[]).includes(value);
 }
 
+/**
+ * Container value for "no container": the agent tab shares the user's
+ * cookies and logins
+ */
+export const CONTAINER_DEFAULT = 'default';
+
+/**
+ * Container value for a new container that the extension removes when the
+ * session (the WebSocket connection) ends
+ */
+export const CONTAINER_TEMPORARY = 'temporary';
+
+/**
+ * Firefox container of the agent tabs:
+ * - `default`: no container, share the user's cookies and logins
+ * - `temporary`: a new container, removed when the session ends
+ * - a container name (created when missing, e.g. "Fox Pilot") or a cookie
+ *   store ID (e.g. "firefox-container-1")
+ */
+export type ContainerOption = typeof CONTAINER_DEFAULT | typeof CONTAINER_TEMPORARY | (string & {});
+
+/**
+ * Check that a value is a valid container option
+ */
+export function isContainerOption(value: unknown): value is ContainerOption {
+  return typeof value === 'string' && value.trim() !== '';
+}
+
 export interface ClientOptions {
   url?: string;
   token?: string;
@@ -119,6 +147,11 @@ export interface ClientOptions {
    * its own agent tab, released when the client disconnects.
    */
   session?: string;
+  /**
+   * Firefox container of the agent tabs for this session. Without it, the
+   * extension uses the agent tab as it is.
+   */
+  container?: ContainerOption;
 }
 
 /**
@@ -276,6 +309,19 @@ export interface AgentConfig {
   agentGroupId: number | null;
 }
 
+/**
+ * A Firefox container. The first item of `getContainers()` is the default
+ * cookie store (no container), with the name `default`.
+ */
+export interface Container {
+  cookieStoreId: string;
+  name: string;
+  color: string | null;
+  icon: string | null;
+  /** True for a temporary container of a session */
+  temporary: boolean;
+}
+
 export interface SnapshotOptions extends TabTargetOptions {
   interactive?: boolean;
   compact?: boolean;
@@ -369,6 +415,8 @@ export interface Tab {
   title: string;
   active: boolean;
   windowId: number;
+  /** Container of the tab ("firefox-default" for no container) */
+  cookieStoreId?: string;
   /** True for the agent tab of this session */
   agent: boolean;
   /** True for the agent tab of another session: commands on it fail with TAB_LOCKED */
@@ -404,6 +452,7 @@ export class FoxPilotClient {
   private tabId: number | undefined;
   private sessionName: string | undefined;
   private session: string | null = null;
+  private container: ContainerOption | undefined;
   private ws: WebSocket | null = null;
   private requestId = 0;
   private pendingRequests = new Map<string, PendingRequest>();
@@ -427,6 +476,10 @@ export class FoxPilotClient {
     }
     this.tabId = options.tabId;
     this.sessionName = options.session || process.env.FOX_PILOT_SESSION || undefined;
+
+    if (options.container !== undefined) {
+      this.setContainer(options.container);
+    }
   }
 
   /**
@@ -452,6 +505,24 @@ export class FoxPilotClient {
    */
   getTabMode(): TabMode | undefined {
     return this.tabMode;
+  }
+
+  /**
+   * Set the container of the agent tabs for this session. It is sent with
+   * each command.
+   */
+  setContainer(container: ContainerOption | undefined): void {
+    if (container !== undefined && !isContainerOption(container)) {
+      throw new Error(`Invalid container: ${String(container)}`);
+    }
+    this.container = container;
+  }
+
+  /**
+   * Get the container of this session (undefined: the agent tab as it is)
+   */
+  getContainer(): ContainerOption | undefined {
+    return this.container;
   }
 
   /**
@@ -544,18 +615,21 @@ export class FoxPilotClient {
   }
 
   /**
-   * Add the session tab mode and default tab to the command params
+   * Add the session tab mode, container and default tab to the command params
    */
   private withTarget(method: string, params: object): object {
     if (method === 'auth') {
       return params;
     }
-    const defaults: { tabMode?: TabMode; tabId?: number } = {};
+    const defaults: { tabMode?: TabMode; tabId?: number; container?: ContainerOption } = {};
     if (this.tabMode !== undefined) {
       defaults.tabMode = this.tabMode;
     }
     if (this.tabId !== undefined) {
       defaults.tabId = this.tabId;
+    }
+    if (this.container !== undefined) {
+      defaults.container = this.container;
     }
     const result: Record<string, unknown> = { ...defaults };
     for (const [key, value] of Object.entries(params)) {
@@ -680,6 +754,17 @@ export class FoxPilotClient {
    */
   async releaseSession(): Promise<{ success: boolean }> {
     return this.send('releaseSession', { forget: true });
+  }
+
+  // ===========================================================================
+  // Containers
+  // ===========================================================================
+
+  /**
+   * List the Firefox containers. The first item is the default cookie store.
+   */
+  async getContainers(): Promise<Container[]> {
+    return this.send('getContainers');
   }
 
   // ===========================================================================

@@ -50,6 +50,7 @@ new FoxPilotClient(options?: ClientOptions)
 | `tabMode` | `'window' \| 'group'` | Extension setting | Tab mode for this session (see [Agent Tab](#agent-tab)) |
 | `tabId` | `number` | Agent tab | Default tab for all commands |
 | `session` | `string` | `FOX_PILOT_SESSION` or anonymous | Session name (see [Sessions](#sessions)) |
+| `container` | `string` | None | Firefox container of the agent tabs for this session (see [Containers](#containers)) |
 
 The token is automatically read from:
 1. `FOX_PILOT_TOKEN` environment variable
@@ -101,6 +102,28 @@ await client.releaseSession(): Promise<{ success: boolean }>
 ```
 
 `releaseSession()` ends the session: its agent tab stays open and is no longer locked, and the next command opens a new agent tab.
+
+### Containers
+
+The agent tab can open in a [Firefox container](https://support.mozilla.org/kb/containers), so that the agent has its own cookies and logins. Set the `container` option, or call `setContainer()`:
+
+| Value | Description |
+|-------|-------------|
+| `'default'` | No container. The agent tab shares your cookies and logins. |
+| a name, e.g. `'Fox Pilot'` | The container with this name. The extension creates it when it does not exist. |
+| a cookie store ID, e.g. `'firefox-container-1'` | An existing container. |
+| `'temporary'` | A new container for this session. When the session ends (`releaseSession()`, or the disconnection of a client without a session name), the extension closes its tabs and removes it. A named session keeps it between its connections. The extension also removes temporary containers when the native host stops and when Firefox starts. |
+
+Without the option, the extension uses the agent tab as it is. When the agent tab is in another container than the session asks for, the next command opens a new agent tab in the correct container. The `container` option has no effect on commands that target a `tabId`.
+
+```typescript
+const client = new FoxPilotClient({ container: 'temporary' });
+client.setContainer('Fox Pilot');
+client.getContainer(): ContainerOption | undefined
+await client.getContainers(): Promise<Container[]>
+```
+
+`getContainers()` lists the containers. The first item is the default cookie store (`name: 'default'`, `cookieStoreId: 'firefox-default'`). Temporary containers have `temporary: true`. `getTabs()` gives the `cookieStoreId` of each tab.
 
 ### Connection
 
@@ -327,6 +350,9 @@ Common error codes:
 - `INVALID_SESSION` - The session name is not valid
 - `TAB_LOCKED` - The tab is the agent tab of another session
 - `TAB_GONE` - The agent tab of the session was closed. `navigate()` or `newTab()` opens a new one
+- `INVALID_CONTAINER` - The container is not a non-empty string
+- `CONTAINER_NOT_FOUND` - No container with the given cookie store ID
+- `CONTAINERS_UNAVAILABLE` - The browser does not support containers
 - `CONNECTION_CLOSED` - WebSocket connection lost
 
 ## License
