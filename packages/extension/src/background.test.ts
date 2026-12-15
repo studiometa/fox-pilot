@@ -518,6 +518,31 @@ describe('background agent tab', () => {
       expect(env.browser.tabs.remove).not.toHaveBeenCalled();
     });
   });
+
+  describe('content script results', () => {
+    beforeEach(() => {
+      env = loadBackground();
+    });
+
+    it('rejects the command with the code of a content script error', async () => {
+      env.browser.tabs.sendMessage.mockResolvedValueOnce({
+        __foxPilotError: { code: 'ELEMENT_COVERED', message: 'Element button is covered by div' },
+      });
+
+      await expect(env.run('click', { selector: 'button', tabId: 1 })).rejects.toMatchObject({
+        code: 'ELEMENT_COVERED',
+        message: 'Element button is covered by div',
+      });
+    });
+
+    it('returns other content script results as they are', async () => {
+      env.browser.tabs.sendMessage.mockResolvedValueOnce({ error: { code: 'EVAL_ERROR', message: 'x' } });
+
+      await expect(env.run('evaluate', { code: 'x', tabId: 1 })).resolves.toEqual({
+        error: { code: 'EVAL_ERROR', message: 'x' },
+      });
+    });
+  });
 });
 
 describe('background sessions', () => {

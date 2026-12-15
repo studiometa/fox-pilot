@@ -56,8 +56,9 @@
     handleAction(action, params)
       .then(sendResponse)
       .catch((error) => {
+        // The background script turns this marker into a rejected command
         sendResponse({
-          error: {
+          __foxPilotError: {
             code: error.code || 'CONTENT_SCRIPT_ERROR',
             message: error.message,
           },
