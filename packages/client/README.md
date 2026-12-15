@@ -137,17 +137,34 @@ All commands below accept an optional last argument `options?: TabTargetOptions`
 ### DOM Interaction
 
 ```typescript
-await client.click(selector: string): Promise<{ success: boolean }>
-await client.type(selector: string, text: string): Promise<{ success: boolean }>
-await client.fill(selector: string, text: string): Promise<{ success: boolean }>
+await client.click(selector: string, options?: ActionOptions): Promise<{ success: boolean }>
+await client.type(selector: string, text: string, options?: ActionOptions): Promise<{ success: boolean }>
+await client.fill(selector: string, text: string, options?: ActionOptions): Promise<{ success: boolean }>
 await client.press(key: string, selector?: string): Promise<{ success: boolean }>
-await client.select(selector: string, value: string): Promise<{ success: boolean; selectedValue: string; selectedText: string }>
-await client.check(selector: string): Promise<{ success: boolean; checked: boolean }>
-await client.uncheck(selector: string): Promise<{ success: boolean; checked: boolean }>
-await client.hover(selector: string): Promise<{ success: boolean }>
+await client.select(selector: string, value: string, options?: ActionOptions): Promise<{ success: boolean; selectedValue: string; selectedText: string }>
+await client.check(selector: string, options?: ActionOptions): Promise<{ success: boolean; checked: boolean }>
+await client.uncheck(selector: string, options?: ActionOptions): Promise<{ success: boolean; checked: boolean }>
+await client.hover(selector: string, options?: ActionOptions): Promise<{ success: boolean }>
 await client.scroll(options: ScrollOptions): Promise<{ success: boolean }>
 await client.scrollTo(selector: string): Promise<{ success: boolean }>
 ```
+
+#### Actionability
+
+Before `click`, `type`, `fill`, `select`, `check`, `uncheck` and `hover`, the extension scrolls the element into view and checks that it is visible, enabled (not for `hover`) and not covered by another element (`elementFromPoint` at its center). It retries the checks until `timeout`, then throws an error with a stable `code` (type `ActionErrorCode`).
+
+```typescript
+interface ActionOptions {
+  tabId?: number;
+  force?: boolean;   // Skip the checks (default: false)
+  timeout?: number;  // Time in ms to wait for the element (default: 2000)
+}
+```
+
+- `click` dispatches `pointerdown`, `mousedown`, `pointerup`, `mouseup` and `click` at the center of the element, and focuses it.
+- `fill`, `type` and `select` set the value with the native setter (`HTMLInputElement.prototype`), so React and Vue see the change.
+- `select` accepts the value or the visible text of the option.
+- `check` and `uncheck` click the label of a hidden checkbox, and throw `STATE_NOT_CHANGED` when the state does not change.
 
 ### Accessibility Snapshot
 
@@ -253,6 +270,7 @@ try {
 
 Common error codes:
 - `ELEMENT_NOT_FOUND` - Selector didn't match any element
+- `ELEMENT_DETACHED`, `ELEMENT_NOT_VISIBLE`, `ELEMENT_DISABLED`, `ELEMENT_COVERED`, `NOT_EDITABLE`, `INVALID_VALUE`, `INVALID_ELEMENT`, `STATE_NOT_CHANGED` - Actionability errors (see [Actionability](#actionability))
 - `TIMEOUT` - Operation timed out
 - `NOT_AUTHENTICATED` - Invalid or missing token
 - `TAB_NOT_FOUND` - No tab with the given `tabId`
