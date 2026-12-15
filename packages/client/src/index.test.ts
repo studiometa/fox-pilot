@@ -848,6 +848,75 @@ describe('FoxPilotClient', () => {
     });
   });
 
+  describe('batch', () => {
+    async function connect(options: ConstructorParameters<typeof FoxPilotClient>[0] = {}) {
+      const client = new FoxPilotClient(options);
+      const connectPromise = client.connect();
+
+      await vi.waitFor(() => expect(mockWsInstance).not.toBeNull());
+
+      setTimeout(() => {
+        const authMessage = JSON.parse(mockWsInstance!.sentMessages[0]!);
+        mockWsInstance!.receiveMessage({
+          id: authMessage.id,
+          success: true,
+          result: { authenticated: true },
+        });
+      }, 10);
+
+      await connectPromise;
+      return client;
+    }
+
+    async function lastSent(promise: Promise<unknown>, result: unknown = { success: true, results: [] }) {
+      await vi.waitFor(() => expect(mockWsInstance!.sentMessages.length).toBeGreaterThan(1));
+      const sent = JSON.parse(mockWsInstance!.sentMessages.at(-1)!);
+      mockWsInstance!.receiveMessage({ id: sent.id, success: true, result });
+      await promise;
+      return sent;
+    }
+
+    const commands = [
+      { method: 'navigate', params: { url: 'https://example.com' } },
+      { method: 'getTitle' },
+    ];
+
+    it('batch() should send all commands in one request', async () => {
+      const client = await connect();
+      const sent = await lastSent(client.batch(commands));
+      expect(mockWsInstance!.sentMessages).toHaveLength(2);
+      expect(sent.method).toBe('batch');
+      expect(sent.params).toEqual({ commands });
+    });
+
+    it('batch() should send stopOnError and the target tab', async () => {
+      const client = await connect({ tabMode: 'group' });
+      const sent = await lastSent(client.batch(commands, { stopOnError: true, tabId: 4 }));
+      expect(sent.params).toEqual({ commands, stopOnError: true, tabId: 4, tabMode: 'group' });
+    });
+
+    it('batch() should return the results', async () => {
+      const client = await connect();
+      const result = {
+        success: false,
+        results: [
+          { index: 0, method: 'navigate', success: true, result: { success: true, tabId: 3 } },
+          { index: 1, method: 'getTitle', success: false, error: { code: 'TAB_NOT_FOUND', message: 'Tab not found' } },
+        ],
+      };
+      const promise = client.batch(commands);
+      await lastSent(promise, result);
+      expect(await promise).toEqual(result);
+    });
+
+    it('batch() should reject commands without a method', async () => {
+      const client = await connect();
+      await expect(client.batch([{ method: '' }])).rejects.toThrow('Invalid batch command at index 0');
+      await expect(client.batch({} as never)).rejects.toThrow('array of commands');
+      expect(mockWsInstance!.sentMessages).toHaveLength(1);
+    });
+  });
+
   describe('event handling', () => {
     it('on() should register event handlers', async () => {
       const client = new FoxPilotClient();

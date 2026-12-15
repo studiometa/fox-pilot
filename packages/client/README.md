@@ -356,6 +356,28 @@ await client.wait(ms: number): Promise<{ success: boolean }>
 - `waitForFunction` code: an expression (`"window.appReady"`), a function (`"() => window.items.length > 3"`) or a function body with `return`. The code sees the globals of the page scripts. The result has the truthy value; a DOM node becomes a short description such as `"<button#submit>"`. An exception throws `EVAL_ERROR`.
 - All waits throw `TIMEOUT` after `timeout` ms (default 30000). The client waits for the response a little longer than `timeout`, so long waits work.
 
+### Batch
+
+Run several commands in sequence, in one round trip. Each command is a method name of the protocol (the names of the client methods: `navigate`, `click`, `getText`, `waitForSelector`, ...) with its params.
+
+```typescript
+await client.batch(commands: BatchCommand[], options?: { stopOnError?: boolean; tabId?: number }): Promise<BatchResult>
+
+const { success, results } = await client.batch([
+  { method: 'navigate', params: { url: 'https://example.com' } },
+  { method: 'fill', params: { selector: '#email', text: 'user@example.com' } },
+  { method: 'click', params: { selector: 'button[type=submit]' } },
+  { method: 'waitForText', params: { text: 'Welcome', timeout: 10000 } },
+], { stopOnError: true });
+
+// results: [{ index, method, success, result?, error?, skipped? }, ...]
+```
+
+- A failed command does not reject the promise: its entry has `success: false` and an `error` (`{ code, message }`). `success` is `true` only when all commands succeed.
+- With `stopOnError: true`, the commands after the first failure do not run: their entries have `skipped: true`.
+- The batch `tabId` (or the client default) applies to each command that does not set its own `tabId` in its params.
+- A batch cannot contain a batch. The whole batch must end within the request timeout (30 seconds).
+
 ### Events
 
 ```typescript
@@ -407,6 +429,7 @@ Common error codes:
 - `FRAME_NOT_FOUND` - No frame with the given `frameId` in the tab
 - `INVALID_FRAME_ID` - The frame ID is not an integer of 0 or more
 - `INVALID_LEVEL` - The console level is not `log`, `info`, `warn`, `error` or `debug`
+- `INVALID_PARAMS` - Invalid `batch` input (no `commands` array, a command without `method`, a nested batch)
 - `CONNECTION_CLOSED` - WebSocket connection lost
 
 ## License

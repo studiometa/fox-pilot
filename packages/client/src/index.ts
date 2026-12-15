@@ -492,6 +492,35 @@ export interface Tab {
   locked: boolean;
 }
 
+/**
+ * One command of a batch: a protocol method and its params
+ */
+export interface BatchCommand {
+  method: string;
+  params?: Record<string, unknown>;
+}
+
+export interface BatchOptions extends TabTargetOptions {
+  /** Skip the commands after the first failure (default: false) */
+  stopOnError?: boolean;
+}
+
+export interface BatchCommandResult {
+  index: number;
+  method: string;
+  success: boolean;
+  result?: unknown;
+  error?: { code: string; message: string };
+  /** True when the command did not run because an earlier command failed */
+  skipped?: boolean;
+}
+
+export interface BatchResult {
+  /** True when all commands succeeded */
+  success: boolean;
+  results: BatchCommandResult[];
+}
+
 interface PendingRequest {
   resolve: (value: unknown) => void;
   reject: (reason: Error) => void;
@@ -1069,6 +1098,36 @@ export class FoxPilotClient {
 
   async wait(ms: number): Promise<{ success: boolean }> {
     return this.send('wait', { ms });
+  }
+
+  // ===========================================================================
+  // Batch
+  // ===========================================================================
+
+  /**
+   * Run several commands in sequence, in one round trip. The batch `tabId`
+   * applies to each command that does not set its own. The whole batch must
+   * end before the request timeout (30 seconds).
+   *
+   * @example
+   * ```typescript
+   * const { success, results } = await client.batch([
+   *   { method: 'navigate', params: { url: 'https://example.com' } },
+   *   { method: 'waitForSelector', params: { selector: 'h1' } },
+   *   { method: 'getText', params: { selector: 'h1' } },
+   * ], { stopOnError: true });
+   * ```
+   */
+  async batch(commands: BatchCommand[], options: BatchOptions = {}): Promise<BatchResult> {
+    if (!Array.isArray(commands)) {
+      throw new Error('batch requires an array of commands');
+    }
+    for (const [index, command] of commands.entries()) {
+      if (!command || typeof command.method !== 'string' || command.method === '') {
+        throw new Error(`Invalid batch command at index ${index}: "method" must be a non-empty string`);
+      }
+    }
+    return this.send('batch', { commands, ...options });
   }
 }
 
