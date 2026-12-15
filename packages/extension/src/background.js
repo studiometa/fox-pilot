@@ -1269,31 +1269,39 @@ async function navigateAndWait(tabId, trigger, { waitUntil, timeout, startTimeou
 // Batch Command
 // ============================================================================
 
+/** Target params of a batch that apply to each of its commands */
+const BATCH_TARGET_PARAMS = ['tabId', 'tabMode', 'container', 'frameId'];
+
 /**
  * Run several commands in sequence, in one round trip.
  *
- * The `tabId` and `tabMode` of the batch apply to each command that does not
- * set its own. A command fails when it throws, or when it returns an `error`
- * (the content script reports errors this way).
+ * Each command runs in the session of the batch, with the same session and
+ * tab targeting logic as a command sent alone (agent tab, TAB_LOCKED,
+ * TAB_GONE). The target params of the batch (`tabId`, `tabMode`,
+ * `container`, `frameId`) apply to each command that does not set its own.
+ * A command fails when it throws, or when it returns an `error` (the content
+ * script reports errors this way).
  *
  * @param {object} params
  * @param {Array<{ method: string, params?: object }>} params.commands
  * @param {boolean} [params.stopOnError=false] Skip the commands after the first failure
  * @param {number} [params.tabId]
  * @param {string} [params.tabMode]
+ * @param {string} [params.container]
+ * @param {number} [params.frameId]
+ * @param {string} [params.session] - Session of the client (set by executeCommand)
  * @returns {Promise<{ success: boolean, results: Array<object> }>}
  */
-async function batch({ commands, stopOnError = false, tabId, tabMode } = {}) {
+async function batch({ commands, stopOnError = false, session, ...target } = {}) {
   if (!Array.isArray(commands)) {
     throw createError('INVALID_PARAMS', 'batch requires a "commands" array');
   }
 
   const defaults = {};
-  if (tabId !== undefined && tabId !== null) {
-    defaults.tabId = tabId;
-  }
-  if (tabMode !== undefined && tabMode !== null) {
-    defaults.tabMode = tabMode;
+  for (const key of BATCH_TARGET_PARAMS) {
+    if (target[key] !== undefined && target[key] !== null) {
+      defaults[key] = target[key];
+    }
   }
 
   const results = [];
@@ -1316,7 +1324,8 @@ async function batch({ commands, stopOnError = false, tabId, tabMode } = {}) {
       if (method === 'batch') {
         throw createError('INVALID_PARAMS', 'A batch cannot contain a batch');
       }
-      const result = await executeCommand(method, { ...defaults, ...command.params });
+      // The session of the batch, never a session from the command params
+      const result = await executeCommand(method, { ...defaults, ...command.params }, session);
       const resultError = getResultError(result);
       entry = resultError
         ? { index, method, success: false, error: resultError }

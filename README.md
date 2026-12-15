@@ -315,7 +315,7 @@ echo '[
 ]' | fox-pilot batch --json
 ```
 
-The input can also be an object with options: `{ "commands": [...], "stopOnError": true, "tabId": 12 }`. The batch `tabId` applies to each command that does not set its own. The command exits with code 1 when a command fails. The whole batch must end within the request timeout (30 seconds).
+The input can also be an object with options: `{ "commands": [...], "stopOnError": true, "tabId": 12 }`. The batch `tabId` and the global options (`--session`, `--tab-mode`, `--container`, `--frame`) apply to each command that does not set its own: the commands run in the session and the agent tab like commands sent alone. The command exits with code 1 when a command fails. The native host waits for the batch as long as the sum of the durations of its commands (the `timeout` or `ms` of each command, else 30 seconds).
 
 ### Options
 

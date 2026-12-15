@@ -180,4 +180,17 @@ describe('getRequestTimeout', () => {
     expect(getRequestTimeout({ timeout: 'soon' })).toBe(35000);
     expect(getRequestTimeout({ timeout: -1 })).toBe(35000);
   });
+
+  it('should wait for all the commands of a batch', () => {
+    expect(getRequestTimeout({ commands: [] })).toBe(35000);
+    expect(
+      getRequestTimeout({
+        commands: [
+          { method: 'navigate', params: { url: 'https://example.com' } },
+          { method: 'waitForSelector', params: { selector: '#a', timeout: 10000 } },
+          { method: 'getTitle' },
+        ],
+      })
+    ).toBe(75000);
+  });
 });

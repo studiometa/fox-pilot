@@ -15,9 +15,26 @@ export const REQUEST_TIMEOUT_MARGIN = 5000;
  * error first.
  */
 export function getRequestTimeout(params: Record<string, unknown> = {}): number {
+  return Math.max(DEFAULT_REQUEST_TIMEOUT, getDuration(params)) + REQUEST_TIMEOUT_MARGIN;
+}
+
+/**
+ * Time in ms that a command can take: its `timeout` (or `ms`) param, else
+ * the default time. A batch can take the sum of the times of its commands.
+ */
+function getDuration(params: Record<string, unknown>): number {
+  if (Array.isArray(params.commands)) {
+    let total = 0;
+    for (const command of params.commands) {
+      const commandParams = (command as { params?: unknown } | null)?.params;
+      total += getDuration(
+        commandParams && typeof commandParams === 'object' ? (commandParams as Record<string, unknown>) : {}
+      );
+    }
+    return total;
+  }
   const durations = [params.timeout, params.ms].filter(
     (value): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0
   );
-  const duration = durations.length ? Math.max(...durations) : DEFAULT_REQUEST_TIMEOUT;
-  return Math.max(DEFAULT_REQUEST_TIMEOUT, duration) + REQUEST_TIMEOUT_MARGIN;
+  return durations.length ? Math.max(...durations) : DEFAULT_REQUEST_TIMEOUT;
 }
