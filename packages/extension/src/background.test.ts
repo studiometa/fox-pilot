@@ -529,6 +529,7 @@ describe('background agent tab', () => {
       expect(env.browser.tabs.sendMessage).toHaveBeenCalledWith(agentTabId, {
         action: 'click',
         params: { selector: '#button' },
+        refBase: 1,
       });
     });
 
@@ -538,6 +539,7 @@ describe('background agent tab', () => {
       expect(env.browser.tabs.sendMessage).toHaveBeenCalledWith(1, {
         action: 'snapshot',
         params: { interactive: true },
+        refBase: 1,
       });
     });
 
@@ -598,6 +600,7 @@ describe('background agent tab', () => {
       expect(env.browser.tabs.sendMessage).toHaveBeenCalledWith(1, {
         action: 'click',
         params: { selector: '#button', force: true, timeout: 500 },
+        refBase: 1,
       });
     });
 
@@ -991,6 +994,7 @@ describe('background agent tab', () => {
       expect(env.browser.tabs.sendMessage).toHaveBeenCalledWith(1, {
         action: 'waitForSelector',
         params: { selector: '.spinner', timeout: 500, state: 'hidden' },
+        refBase: 1,
       });
     });
 
@@ -1000,7 +1004,50 @@ describe('background agent tab', () => {
       expect(env.browser.tabs.sendMessage).toHaveBeenCalledWith(1, {
         action: 'waitForFunction',
         params: { code: 'window.ready', timeout: 30000, polling: 50 },
+        refBase: 1,
       });
+    });
+  });
+
+  describe('stable refs', () => {
+    beforeEach(() => {
+      env = loadBackground();
+    });
+
+    it('sends the next ref number of the tab and unwraps the result', async () => {
+      env.browser.tabs.sendMessage.mockResolvedValueOnce({
+        __foxPilotResult: { text: '- button "OK" [ref=@e12]', refCount: 12 },
+        __foxPilotRefCounter: 12,
+      });
+
+      const result = await env.run('snapshot', { tabId: 1 });
+      await env.run('click', { selector: '@e12', tabId: 1 });
+
+      expect(result).toEqual({ text: '- button "OK" [ref=@e12]', refCount: 12 });
+      expect(env.browser.tabs.sendMessage.mock.calls[0][1].refBase).toBe(1);
+      expect(env.browser.tabs.sendMessage.mock.calls[1][1].refBase).toBe(13);
+    });
+
+    it('counts the refs of errors too', async () => {
+      env.browser.tabs.sendMessage.mockResolvedValueOnce({
+        __foxPilotError: { code: 'STALE_REF', message: 'Ref @e3 is not from the current page' },
+        __foxPilotRefCounter: 7,
+      });
+
+      await expect(env.run('click', { selector: '@e3', tabId: 1 })).rejects.toMatchObject({ code: 'STALE_REF' });
+      await env.run('snapshot', { tabId: 1 });
+
+      expect(env.browser.tabs.sendMessage.mock.calls[1][1].refBase).toBe(8);
+    });
+
+    it('keeps the ref numbers of each tab', async () => {
+      const other = await env.browser.tabs.create({ url: 'https://other.example', active: false });
+      env.browser.tabs.sendMessage.mockResolvedValueOnce({ __foxPilotResult: {}, __foxPilotRefCounter: 20 });
+
+      await env.run('snapshot', { tabId: 1 });
+      await env.run('snapshot', { tabId: other.id });
+
+      expect(env.browser.tabs.sendMessage.mock.calls[1][1].refBase).toBe(1);
     });
   });
 });

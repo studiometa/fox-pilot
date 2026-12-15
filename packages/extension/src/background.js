@@ -1435,6 +1435,13 @@ async function findAgentGroup(session, windowId) {
 }
 
 /**
+ * Next ref number of each tab. Ref numbers continue from one page load to
+ * the next, so that the content script can detect refs of a previous page
+ * load (STALE_REF).
+ */
+const nextRefNumbers = new Map();
+
+/**
  * Execute a command in the content script of the target tab
  * @param {string} action
  * @param {object} params
@@ -1444,7 +1451,7 @@ async function findAgentGroup(session, windowId) {
 async function executeInContentScript(action, params = {}, target = params) {
   const tab = await getTargetTab(target);
   const { tabId, tabMode, session, ...actionParams } = params;
-  const message = { action, params: actionParams };
+  const message = { action, params: actionParams, refBase: nextRefNumbers.get(tab.id) || 1 };
 
   let response;
   try {
@@ -1455,20 +1462,34 @@ async function executeInContentScript(action, params = {}, target = params) {
     response = await browser.tabs.sendMessage(tab.id, message);
   }
 
-  return unwrapContentResponse(response);
+  return unwrapContentResponse(response, tab.id);
 }
 
 /**
- * Turn an error sent by the content script into a rejected command, so that
- * the client gets `success: false` with the error code.
+ * Read the response of the content script: record the last ref number of
+ * the page, turn an error into a rejected command (so that the client gets
+ * `success: false` with the error code), and return the result.
  * @param {any} response
+ * @param {number} [tabId]
  * @returns {any}
  */
-function unwrapContentResponse(response) {
+function unwrapContentResponse(response, tabId) {
+  if (response && Number.isInteger(response.__foxPilotRefCounter) && tabId !== undefined) {
+    const next = response.__foxPilotRefCounter + 1;
+    if (next > (nextRefNumbers.get(tabId) || 1)) {
+      nextRefNumbers.set(tabId, next);
+    }
+  }
+
   if (response && response.__foxPilotError) {
     const { code, message } = response.__foxPilotError;
     throw createError(code || 'CONTENT_SCRIPT_ERROR', message || 'Content script error');
   }
+
+  if (response && '__foxPilotResult' in response) {
+    return response.__foxPilotResult;
+  }
+
   return response;
 }
 
@@ -1513,6 +1534,7 @@ if (browser.windows.onFocusChanged) {
 
 browser.tabs.onRemoved.addListener((tabId) => {
   tabLoadStates.delete(tabId);
+  nextRefNumbers.delete(tabId);
 });
 
 // Track the load state of the top frame of each tab
