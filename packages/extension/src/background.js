@@ -16,14 +16,15 @@ let isConnected = false;
 
 /**
  * Tab modes:
- * - "window": agent tabs open in a separate, unfocused window.
+ * - "window": agent tabs open in a separate, unfocused window, one window per
+ *   session. The window title starts with "Fox Pilot · <session>".
  * - "group": agent tabs open as background tabs in the user's current
- *   window, inside a "Fox Pilot" tab group.
+ *   window, inside a "Fox Pilot · <session>" tab group, one group per session.
  */
 const TAB_MODES = ['window', 'group'];
 const DEFAULT_TAB_MODE = 'window';
 const TAB_MODE_STORAGE_KEY = 'agentTabMode';
-const AGENT_GROUP_TITLE = 'Fox Pilot';
+const AGENT_TITLE = 'Fox Pilot';
 const AGENT_GROUP_COLOR = 'orange';
 
 // ============================================================================
@@ -40,7 +41,8 @@ const AGENT_GROUP_COLOR = 'orange';
  *   of acting on another tab. navigate and newTab open a new tab.
  * - When its last client disconnects, the native host releases the session:
  *   the tab stays open and is no longer locked. Anonymous sessions are
- *   forgotten. Named sessions keep their tab for their next client.
+ *   forgotten, and their agent window closes. Named sessions keep their tab
+ *   and their agent window for their next client.
  */
 
 /** Session of messages without a session (older native host) */
@@ -54,6 +56,10 @@ const ANONYMOUS_SESSION_PREFIX = 'anonymous:';
  * @property {number | null} tabId - ID of the agent tab of the session
  * @property {boolean} tabGone - True when the agent tab was closed
  * @property {boolean} active - False when the session is released
+ * @property {number | null} windowId - ID of the agent window of the session
+ *   ("window" mode)
+ * @property {number | null} groupId - ID of the agent tab group of the session
+ *   ("group" mode)
  * @property {Promise<browser.tabs.Tab> | null} tabPromise - Pending agent tab
  *   creation, so that parallel commands share one tab
  */
@@ -61,10 +67,6 @@ const ANONYMOUS_SESSION_PREFIX = 'anonymous:';
 /** @type {Map<string, Session>} */
 const sessions = new Map();
 
-/** ID of the window that holds agent tabs in "window" mode */
-let agentWindowId = null;
-/** ID of the tab group that holds agent tabs in "group" mode */
-let agentGroupId = null;
 /** Focus order of the windows (higher is more recent), to find the user's window */
 const windowFocusOrder = new Map();
 let windowFocusCount = 0;
@@ -314,8 +316,8 @@ async function getConfig({ tabMode, session } = {}) {
     defaultTabMode: await getStoredTabMode(),
     session: current.id,
     agentTabId: current.tabId,
-    agentWindowId,
-    agentGroupId,
+    agentWindowId: current.windowId,
+    agentGroupId: current.groupId,
   };
 }
 
@@ -323,11 +325,12 @@ async function getConfig({ tabMode, session } = {}) {
  * Release the session of the client. Its tab stays open and is no longer
  * locked. With `forget`, the session also forgets its tab; else the session
  * gets its tab back on its next command (when no other session took it).
+ * A forgotten anonymous session closes its agent window.
  */
 async function releaseSession({ forget = false, session } = {}) {
   const current = getSession(session);
   if (forget) {
-    sessions.delete(current.id);
+    forgetSession(current);
   } else {
     current.active = false;
   }
@@ -575,10 +578,54 @@ function getSession(sessionId) {
   const id = sessionId || DEFAULT_SESSION;
   let session = sessions.get(id);
   if (!session) {
-    session = { id, tabId: null, tabGone: false, active: true, tabPromise: null };
+    session = {
+      id,
+      tabId: null,
+      tabGone: false,
+      active: true,
+      windowId: null,
+      groupId: null,
+      tabPromise: null,
+    };
     sessions.set(id, session);
   }
   return session;
+}
+
+/**
+ * Check if a session is anonymous (no name given by the client)
+ * @param {Session} session
+ * @returns {boolean}
+ */
+function isAnonymousSession(session) {
+  return session.id.startsWith(ANONYMOUS_SESSION_PREFIX);
+}
+
+/**
+ * Get the title of the agent window and the agent tab group of a session:
+ * "Fox Pilot · <session>". An anonymous session shows the start of its ID.
+ * @param {Session} session
+ * @returns {string}
+ */
+function getAgentTitle(session) {
+  const name = isAnonymousSession(session)
+    ? `anonymous ${session.id.slice(ANONYMOUS_SESSION_PREFIX.length, ANONYMOUS_SESSION_PREFIX.length + 6)}`
+    : session.id;
+  return `${AGENT_TITLE} · ${name}`;
+}
+
+/**
+ * Forget a session. Close the agent window of an anonymous session: no
+ * client can get it back. A named session keeps its window open.
+ * @param {Session} session
+ */
+function forgetSession(session) {
+  sessions.delete(session.id);
+  if (isAnonymousSession(session) && session.windowId !== null) {
+    browser.windows.remove(session.windowId).catch((error) => {
+      console.warn('[Fox Pilot] Cannot close the agent window:', error);
+    });
+  }
 }
 
 /**
@@ -640,8 +687,8 @@ function claimTab(session, tabId) {
  */
 function releaseAllSessions() {
   for (const session of sessions.values()) {
-    if (session.id.startsWith(ANONYMOUS_SESSION_PREFIX)) {
-      sessions.delete(session.id);
+    if (isAnonymousSession(session)) {
+      forgetSession(session);
     } else {
       session.active = false;
     }
@@ -718,34 +765,36 @@ async function createAgentTab(session, mode, url) {
   const tabUrl = url || 'about:blank';
   const tab =
     mode === 'group'
-      ? await createTabInAgentGroup(tabUrl)
-      : await createTabInAgentWindow(tabUrl);
+      ? await createTabInAgentGroup(session, tabUrl)
+      : await createTabInAgentWindow(session, tabUrl);
   session.tabId = tab.id;
   session.tabGone = false;
   return tab;
 }
 
 /**
- * Mode "window": open the tab in the agent window. Create the window
- * (unfocused) when it does not exist.
+ * Mode "window": open the tab in the agent window of the session. Create the
+ * window (unfocused) when it does not exist.
+ * @param {Session} session
  * @param {string} url
  * @returns {Promise<browser.tabs.Tab>}
  */
-async function createTabInAgentWindow(url) {
-  if (agentWindowId !== null) {
+async function createTabInAgentWindow(session, url) {
+  if (session.windowId !== null) {
     try {
-      await browser.windows.get(agentWindowId);
+      await browser.windows.get(session.windowId);
       // The agent window is not focused, so the active tab of this window
       // is not visible to the user. An active tab keeps normal rendering and
       // timers, which helps page scripts and screenshots.
-      return await browser.tabs.create({ windowId: agentWindowId, url, active: true });
+      return await browser.tabs.create({ windowId: session.windowId, url, active: true });
     } catch {
-      agentWindowId = null;
+      session.windowId = null;
     }
   }
 
   const agentWindow = await createUnfocusedWindow(url);
-  agentWindowId = agentWindow.id;
+  session.windowId = agentWindow.id;
+  await setAgentWindowTitle(session);
 
   const tab = agentWindow.tabs && agentWindow.tabs[0];
   if (tab) {
@@ -753,6 +802,21 @@ async function createTabInAgentWindow(url) {
   }
   const [firstTab] = await browser.tabs.query({ windowId: agentWindow.id });
   return firstTab;
+}
+
+/**
+ * Show the session in the title of its agent window: "Fox Pilot · <session> — <page>"
+ * @param {Session} session
+ * @returns {Promise<void>}
+ */
+async function setAgentWindowTitle(session) {
+  try {
+    await browser.windows.update(session.windowId, {
+      titlePreface: `${getAgentTitle(session)} — `,
+    });
+  } catch (error) {
+    console.warn('[Fox Pilot] Cannot set the title of the agent window:', error);
+  }
 }
 
 /**
@@ -783,12 +847,17 @@ async function createUnfocusedWindow(url) {
 }
 
 /**
- * Check if a window holds agent tabs in "window" mode
+ * Check if a window holds the agent tabs of a session in "window" mode
  * @param {number} windowId
  * @returns {boolean}
  */
 function isAgentWindow(windowId) {
-  return windowId === agentWindowId;
+  for (const session of sessions.values()) {
+    if (session.windowId === windowId) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -819,11 +888,12 @@ async function findUserWindow() {
 
 /**
  * Mode "group": open a background tab in the user's current window and put it
- * in the "Fox Pilot" tab group.
+ * in the "Fox Pilot · <session>" tab group of the session.
+ * @param {Session} session
  * @param {string} url
  * @returns {Promise<browser.tabs.Tab>}
  */
-async function createTabInAgentGroup(url) {
+async function createTabInAgentGroup(session, url) {
   const userWindow = await findUserWindow();
 
   let tab;
@@ -837,33 +907,34 @@ async function createTabInAgentGroup(url) {
       (await browser.tabs.query({ windowId: newWindow.id }))[0];
   }
 
-  await addTabToAgentGroup(tab);
+  await addTabToAgentGroup(session, tab);
   return tab;
 }
 
 /**
- * Put a tab in the "Fox Pilot" tab group of its window. Do nothing when the
- * tab group API is not available.
+ * Put a tab in the "Fox Pilot · <session>" tab group of its window. Do nothing
+ * when the tab group API is not available.
+ * @param {Session} session
  * @param {browser.tabs.Tab} tab
  * @returns {Promise<void>}
  */
-async function addTabToAgentGroup(tab) {
+async function addTabToAgentGroup(session, tab) {
   if (typeof browser.tabs.group !== 'function') {
     console.warn('[Fox Pilot] Tab groups are not available, the agent tab is not grouped');
     return;
   }
 
   try {
-    const groupId = await findAgentGroup(tab.windowId);
+    const groupId = await findAgentGroup(session, tab.windowId);
     const options = groupId === null
       ? { tabIds: [tab.id], createProperties: { windowId: tab.windowId } }
       : { tabIds: [tab.id], groupId };
 
-    agentGroupId = await browser.tabs.group(options);
+    session.groupId = await browser.tabs.group(options);
 
     if (groupId === null && browser.tabGroups && typeof browser.tabGroups.update === 'function') {
-      await browser.tabGroups.update(agentGroupId, {
-        title: AGENT_GROUP_TITLE,
+      await browser.tabGroups.update(session.groupId, {
+        title: getAgentTitle(session),
         color: AGENT_GROUP_COLOR,
       });
     }
@@ -873,30 +944,31 @@ async function addTabToAgentGroup(tab) {
 }
 
 /**
- * Find the "Fox Pilot" tab group in a window
+ * Find the "Fox Pilot · <session>" tab group of a session in a window
+ * @param {Session} session
  * @param {number} windowId
  * @returns {Promise<number | null>}
  */
-async function findAgentGroup(windowId) {
+async function findAgentGroup(session, windowId) {
   const tabGroups = browser.tabGroups;
   if (!tabGroups) {
     return null;
   }
 
-  if (agentGroupId !== null && typeof tabGroups.get === 'function') {
+  if (session.groupId !== null && typeof tabGroups.get === 'function') {
     try {
-      const group = await tabGroups.get(agentGroupId);
+      const group = await tabGroups.get(session.groupId);
       if (group.windowId === windowId) {
         return group.id;
       }
     } catch {
-      agentGroupId = null;
+      session.groupId = null;
     }
   }
 
   if (typeof tabGroups.query === 'function') {
     try {
-      const groups = await tabGroups.query({ windowId, title: AGENT_GROUP_TITLE });
+      const groups = await tabGroups.query({ windowId, title: getAgentTitle(session) });
       if (groups.length > 0) {
         return groups[0].id;
       }
@@ -948,12 +1020,14 @@ browser.tabs.onRemoved.addListener((tabId) => {
   }
 });
 
-// Forget the agent window or group when the user closes them, so that the
-// next agent tab creates them again.
+// Forget the agent window or group of a session when the user closes them, so
+// that the next agent tab of the session creates them again.
 browser.windows.onRemoved.addListener((windowId) => {
   windowFocusOrder.delete(windowId);
-  if (windowId === agentWindowId) {
-    agentWindowId = null;
+  for (const session of sessions.values()) {
+    if (session.windowId === windowId) {
+      session.windowId = null;
+    }
   }
 });
 
@@ -969,8 +1043,10 @@ if (browser.windows.onFocusChanged) {
 
 if (browser.tabGroups && browser.tabGroups.onRemoved) {
   browser.tabGroups.onRemoved.addListener((group) => {
-    if (group && group.id === agentGroupId) {
-      agentGroupId = null;
+    for (const session of sessions.values()) {
+      if (group && session.groupId === group.id) {
+        session.groupId = null;
+      }
     }
   });
 }

@@ -127,6 +127,7 @@ function createBrowser({ withGroups = true, storedMode }: { withGroups?: boolean
       getLastFocused: vi.fn(async () => windows.get(1)),
       getAll: vi.fn(async () => [...windows.values()]),
       update: vi.fn(async () => null),
+      remove: vi.fn(async (id: number) => closeWindow(id)),
       onRemoved: windowsOnRemoved,
       onFocusChanged: windowsOnFocusChanged,
       WINDOW_ID_NONE: -1,
@@ -296,6 +297,15 @@ describe('background agent tab', () => {
       expect(env.browser.windows.update).not.toHaveBeenCalledWith(1, { focused: true });
     });
 
+    it('shows the session in the title of the agent window', async () => {
+      await env.run('getUrl');
+      const { agentWindowId } = await env.run('getConfig');
+
+      expect(env.browser.windows.update).toHaveBeenCalledWith(agentWindowId, {
+        titlePreface: 'Fox Pilot · default — ',
+      });
+    });
+
     it('gives the focus back when the browser refuses an unfocused window', async () => {
       env.browser.windows.create.mockRejectedValueOnce(new Error('focused: false is not supported'));
 
@@ -307,7 +317,7 @@ describe('background agent tab', () => {
   });
 
   describe('group mode', () => {
-    it('opens a background tab in the user window, in a "Fox Pilot" group', async () => {
+    it('opens a background tab in the user window, in a "Fox Pilot · <session>" group', async () => {
       env = loadBackground({ storedMode: 'group' });
 
       await env.run('navigate', { url: 'https://example.com' });
@@ -321,11 +331,11 @@ describe('background agent tab', () => {
         tabIds: [config.agentTabId],
         createProperties: { windowId: 1 },
       });
-      expect(env.groups.get(config.agentGroupId)).toMatchObject({ title: 'Fox Pilot' });
+      expect(env.groups.get(config.agentGroupId)).toMatchObject({ title: 'Fox Pilot · default' });
       expect(env.tabs.get(1)!.active).toBe(true);
     });
 
-    it('reuses the "Fox Pilot" group for new tabs', async () => {
+    it('reuses the group of the session for new tabs', async () => {
       env = loadBackground({ storedMode: 'group' });
 
       await env.run('newTab');
@@ -359,6 +369,18 @@ describe('background agent tab', () => {
 
       expect(env.tabs.get(tabId)!.windowId).toBe(1);
       expect(env.browser.windows.create).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not open the tab in the agent window of another session', async () => {
+      env = loadBackground();
+      await env.runAs('a', 'navigate', { url: 'https://a.example' });
+      const a = await env.runAs('a', 'getConfig');
+      env.focusWindow(a.agentWindowId);
+      env.browser.windows.getLastFocused.mockImplementation(async () => env.windows.get(a.agentWindowId));
+
+      const { tabId } = await env.runAs('b', 'newTab', { tabMode: 'group' });
+
+      expect(env.tabs.get(tabId)!.windowId).toBe(1);
     });
 
     it('uses the user window that had the focus most recently', async () => {
@@ -519,8 +541,124 @@ describe('background sessions', () => {
     expect(a.agentTabId).not.toBe(b.agentTabId);
     expect(env.tabs.get(a.agentTabId)!.url).toBe('https://a.example');
     expect(env.tabs.get(b.agentTabId)!.url).toBe('https://b.example');
-    // Both tabs open in the same agent window
-    expect(env.browser.windows.create).toHaveBeenCalledTimes(1);
+  });
+
+  describe('agent windows', () => {
+    it('gives each session its own agent window', async () => {
+      await env.runAs('a', 'newTab');
+      await env.runAs('b', 'newTab');
+      await env.runAs('a', 'newTab');
+
+      const a = await env.runAs('a', 'getConfig');
+      const b = await env.runAs('b', 'getConfig');
+
+      expect(env.browser.windows.create).toHaveBeenCalledTimes(2);
+      expect(a.agentWindowId).not.toBe(b.agentWindowId);
+      expect(env.tabs.get(a.agentTabId)!.windowId).toBe(a.agentWindowId);
+      expect(env.tabs.get(b.agentTabId)!.windowId).toBe(b.agentWindowId);
+      expect(env.browser.windows.update).toHaveBeenCalledWith(a.agentWindowId, {
+        titlePreface: 'Fox Pilot · a — ',
+      });
+      expect(env.browser.windows.update).toHaveBeenCalledWith(b.agentWindowId, {
+        titlePreface: 'Fox Pilot · b — ',
+      });
+    });
+
+    it('shows the start of the ID of an anonymous session in the window title', async () => {
+      await env.runAs('anonymous:0123456789abcdef', 'newTab');
+      const { agentWindowId } = await env.runAs('anonymous:0123456789abcdef', 'getConfig');
+
+      expect(env.browser.windows.update).toHaveBeenCalledWith(agentWindowId, {
+        titlePreface: 'Fox Pilot · anonymous 012345 — ',
+      });
+    });
+
+    it('reuses the window of a named session after a release', async () => {
+      await env.runAs('a', 'newTab');
+      const { agentWindowId } = await env.runAs('a', 'getConfig');
+
+      await env.runAs('a', 'releaseSession', { forget: false });
+      await env.runAs('a', 'newTab');
+
+      expect(env.windows.has(agentWindowId)).toBe(true);
+      expect(env.browser.windows.create).toHaveBeenCalledTimes(1);
+      expect((await env.runAs('a', 'getConfig')).agentWindowId).toBe(agentWindowId);
+    });
+
+    it('keeps the window of a forgotten named session open', async () => {
+      await env.runAs('a', 'newTab');
+      const { agentWindowId } = await env.runAs('a', 'getConfig');
+
+      await env.runAs('a', 'releaseSession', { forget: true });
+
+      expect(env.browser.windows.remove).not.toHaveBeenCalled();
+      expect(env.windows.has(agentWindowId)).toBe(true);
+    });
+
+    it('closes the window of an anonymous session when the session is forgotten', async () => {
+      await env.runAs('anonymous:1234', 'newTab');
+      const { agentWindowId } = await env.runAs('anonymous:1234', 'getConfig');
+
+      await env.runAs('anonymous:1234', 'releaseSession', { forget: true });
+
+      expect(env.browser.windows.remove).toHaveBeenCalledWith(agentWindowId);
+      expect(env.windows.has(agentWindowId)).toBe(false);
+    });
+
+    it('closes the windows of anonymous sessions when the native host disconnects', async () => {
+      await env.runAs('a', 'newTab');
+      await env.runAs('anonymous:1234', 'newTab');
+      const named = (await env.runAs('a', 'getConfig')).agentWindowId;
+      const anonymous = (await env.runAs('anonymous:1234', 'getConfig')).agentWindowId;
+
+      env.port().onDisconnect.emit({});
+      await vi.waitFor(() => expect(env.windows.has(anonymous)).toBe(false));
+
+      expect(env.windows.has(named)).toBe(true);
+    });
+
+    it('creates a new window when the user closes the window of the session', async () => {
+      await env.runAs('a', 'newTab');
+      const { agentWindowId } = await env.runAs('a', 'getConfig');
+
+      env.closeWindow(agentWindowId);
+      await env.runAs('a', 'newTab');
+
+      const config = await env.runAs('a', 'getConfig');
+      expect(config.agentWindowId).not.toBe(agentWindowId);
+      expect(env.tabs.get(config.agentTabId)!.windowId).toBe(config.agentWindowId);
+    });
+  });
+
+  describe('agent groups', () => {
+    beforeEach(() => {
+      env = loadBackground({ storedMode: 'group' });
+    });
+
+    it('gives each session its own "Fox Pilot · <session>" group', async () => {
+      await env.runAs('a', 'newTab');
+      await env.runAs('b', 'newTab');
+      await env.runAs('a', 'newTab');
+
+      const a = await env.runAs('a', 'getConfig');
+      const b = await env.runAs('b', 'getConfig');
+
+      expect(env.groups.size).toBe(2);
+      expect(a.agentGroupId).not.toBe(b.agentGroupId);
+      expect(env.groups.get(a.agentGroupId)).toMatchObject({ title: 'Fox Pilot · a' });
+      expect(env.groups.get(b.agentGroupId)).toMatchObject({ title: 'Fox Pilot · b' });
+      expect(env.tabs.get(a.agentTabId)!.groupId).toBe(a.agentGroupId);
+      expect(env.tabs.get(b.agentTabId)!.groupId).toBe(b.agentGroupId);
+    });
+
+    it('finds the group of a named session by its title after a restart', async () => {
+      env.groups.set(7, { id: 7, windowId: 1, title: 'Fox Pilot · a' });
+
+      await env.runAs('a', 'newTab');
+
+      expect((await env.runAs('a', 'getConfig')).agentGroupId).toBe(7);
+      expect(env.groups.size).toBe(1);
+    });
   });
 
   it('uses the session of the message, not the session param of the client', async () => {
@@ -696,8 +834,8 @@ describe('background sessions', () => {
       // Named session: unlocked, but keeps its tab
       await expect(env.runAs('b', 'getUrl', { tabId: tabA })).resolves.toBeDefined();
       expect((await env.runAs('a', 'getConfig')).agentTabId).toBe(tabA);
-      // Anonymous session: forgotten
-      await expect(env.runAs('b', 'getUrl', { tabId: anonymousTab })).resolves.toBeDefined();
+      // Anonymous session: forgotten, its agent window and its tab are closed
+      expect(env.tabs.has(anonymousTab)).toBe(false);
       expect((await env.runAs('anonymous:1234', 'getConfig')).agentTabId).toBeNull();
     });
   });
