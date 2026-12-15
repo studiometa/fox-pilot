@@ -1284,7 +1284,7 @@ const BATCH_TARGET_PARAMS = ['tabId', 'tabMode', 'container', 'frameId'];
  *
  * @param {object} params
  * @param {Array<{ method: string, params?: object }>} params.commands
- * @param {boolean} [params.stopOnError=false] Skip the commands after the first failure
+ * @param {boolean} [params.stopOnError] Skip the commands after the first failure (default: false)
  * @param {number} [params.tabId]
  * @param {string} [params.tabMode]
  * @param {string} [params.container]

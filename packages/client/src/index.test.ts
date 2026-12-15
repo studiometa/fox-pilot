@@ -868,10 +868,14 @@ describe('FoxPilotClient', () => {
       return client;
     }
 
-    async function lastSent(promise: Promise<unknown>, result: unknown = { success: true, results: [] }) {
+    async function lastSent(promise: Promise<unknown>, result?: unknown) {
       await vi.waitFor(() => expect(mockWsInstance!.sentMessages.length).toBeGreaterThan(1));
       const sent = JSON.parse(mockWsInstance!.sentMessages.at(-1)!);
-      mockWsInstance!.receiveMessage({ id: sent.id, success: true, result });
+      mockWsInstance!.receiveMessage({
+        id: sent.id,
+        success: true,
+        result: result ?? { success: true, results: [] },
+      });
       await promise;
       return sent;
     }
