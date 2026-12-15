@@ -317,6 +317,12 @@ echo '[
 
 The input can also be an object with options: `{ "commands": [...], "stopOnError": true, "tabId": 12 }`. The batch `tabId` and the global options (`--session`, `--tab-mode`, `--container`, `--frame`) apply to each command that does not set its own: the commands run in the session and the agent tab like commands sent alone. The command exits with code 1 when a command fails. The native host waits for the batch as long as the sum of the durations of its commands (the `timeout` or `ms` of each command, else 30 seconds).
 
+#### Agent Integration
+
+```bash
+fox-pilot mcp                 # Start an MCP server on stdio (see "MCP Server" below)
+```
+
 ### Options
 
 | Option | Description |
@@ -346,6 +352,66 @@ The CLI supports multiple selector types:
 | CSS Complex | `form input[type="email"]` | Any CSS selector |
 
 **Tip:** Use `fox-pilot snapshot -i -c` to get element refs, then interact using `@e1`, `@e2`, etc. This is the most reliable method for AI agents.
+
+## MCP Server
+
+`fox-pilot mcp` starts a [Model Context Protocol](https://modelcontextprotocol.io) server on stdio. It exposes the Fox Pilot commands as tools for MCP clients (Claude Code, Claude Desktop, Cursor, and others). Install the extension and run `fox-pilot install` first: the MCP server connects to Firefox through the native host, the same way as the CLI.
+
+### Claude Code
+
+```bash
+# With the CLI installed globally
+claude mcp add fox-pilot -- fox-pilot mcp
+
+# Without a global install
+claude mcp add fox-pilot -- npx -y @fox-pilot/cli mcp
+
+# For all your projects
+claude mcp add --scope user fox-pilot -- fox-pilot mcp
+```
+
+### Other MCP clients
+
+Most clients (Claude Desktop, Cursor, Windsurf, ...) use a JSON configuration file with an `mcpServers` object:
+
+```json
+{
+  "mcpServers": {
+    "fox-pilot": {
+      "command": "npx",
+      "args": ["-y", "@fox-pilot/cli", "mcp"]
+    }
+  }
+}
+```
+
+The server reads the authentication token like the CLI: from the `FOX_PILOT_TOKEN` environment variable, else from the configuration file that `fox-pilot install` creates. To give the token explicitly, add `"env": { "FOX_PILOT_TOKEN": "..." }` to the server configuration.
+
+### Tools
+
+| Tool | Description |
+|------|-------------|
+| `browser_navigate` | Open a URL in the agent tab |
+| `browser_navigate_back`, `browser_navigate_forward`, `browser_reload` | History and reload |
+| `browser_snapshot` | Accessibility tree with refs (`@e1`, ...) |
+| `browser_click`, `browser_hover` | Click or hover an element |
+| `browser_fill`, `browser_type` | Fill or type into a field |
+| `browser_press_key` | Press a key (`Enter`, `Control+a`, ...) |
+| `browser_select_option` | Select an option of a `<select>` |
+| `browser_set_checked` | Check or uncheck a checkbox or radio |
+| `browser_scroll` | Scroll in a direction or to an element |
+| `browser_get_text`, `browser_get_html`, `browser_get_value`, `browser_get_attribute` | Read the page |
+| `browser_page_info` | URL and title of the page |
+| `browser_query` | Count and describe the elements that match a CSS selector |
+| `browser_element_state` | Check if an element is visible, enabled or checked |
+| `browser_find` | Find an element by role, text, label or placeholder |
+| `browser_screenshot` | PNG screenshot, returned as an image |
+| `browser_evaluate` | Run JavaScript in the page |
+| `browser_wait_for` | Wait for an element, a text or a duration |
+| `browser_tabs`, `browser_tab_new`, `browser_tab_select`, `browser_tab_close` | Tabs and agent tab |
+| `browser_batch` | Run several commands in one round trip |
+
+All page tools accept an optional `tabId`. Without it, they act on the agent tab.
 
 ## Client Library
 
