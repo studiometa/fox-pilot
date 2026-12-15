@@ -8,7 +8,9 @@ import { error } from './output.ts';
 let client: FoxPilotClient | null = null;
 
 export async function getClient(): Promise<FoxPilotClient> {
-  if (client) return client;
+  if (client) {
+    return client;
+  }
 
   client = new FoxPilotClient();
 
