@@ -7,7 +7,9 @@ import { success, error } from '../output.ts';
 
 export async function open(args: string[]): Promise<void> {
   const url = args[0];
-  if (!url) error('Usage: fox-pilot open <url>');
+  if (!url) {
+    error('Usage: fox-pilot open <url>');
+  }
 
   const fullUrl = url.startsWith('http') ? url : `https://${url}`;
   const client = await getClient();

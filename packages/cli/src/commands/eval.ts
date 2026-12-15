@@ -7,7 +7,9 @@ import { output, error } from '../output.ts';
 
 export async function evaluate(args: string[]): Promise<void> {
   const code = args.join(' ');
-  if (!code) error('Usage: fox-pilot eval <javascript>');
+  if (!code) {
+    error('Usage: fox-pilot eval <javascript>');
+  }
 
   const client = await getClient();
   const result = await client.evaluate(code);

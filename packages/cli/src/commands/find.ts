@@ -54,12 +54,16 @@ export async function find(args: string[], flags: Flags): Promise<void> {
         success(`Clicked element ${result.ref}`);
         break;
       case 'fill':
-        if (!actionArgs[0]) error('fill requires text argument');
+        if (!actionArgs[0]) {
+          error('fill requires text argument');
+        }
         await client.fill(result.ref, actionArgs.join(' '));
         success(`Filled element ${result.ref}`);
         break;
       case 'type':
-        if (!actionArgs[0]) error('type requires text argument');
+        if (!actionArgs[0]) {
+          error('type requires text argument');
+        }
         await client.type(result.ref, actionArgs.join(' '));
         success(`Typed into element ${result.ref}`);
         break;

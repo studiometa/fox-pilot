@@ -9,7 +9,9 @@ export async function is(args: string[]): Promise<void> {
   const subcommand = args[0];
   const selector = args[1];
 
-  if (!selector) error('Usage: fox-pilot is <visible|enabled|checked> <selector>');
+  if (!selector) {
+    error('Usage: fox-pilot is <visible|enabled|checked> <selector>');
+  }
 
   const client = await getClient();
 

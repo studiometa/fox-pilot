@@ -273,7 +273,9 @@ export class FoxPilotClient {
 
     // Handle responses
     const { id, success, result, error } = message;
-    if (!id) return;
+    if (!id) {
+      return;
+    }
 
     const pending = this.pendingRequests.get(id);
 

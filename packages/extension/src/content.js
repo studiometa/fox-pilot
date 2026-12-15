@@ -6,7 +6,9 @@
 
 (() => {
   // Prevent multiple injections
-  if (window.__firefoxCommandLoaded) return;
+  if (window.__firefoxCommandLoaded) {
+    return;
+  }
   window.__firefoxCommandLoaded = true;
 
   // ==========================================================================
@@ -224,12 +226,16 @@
   function getRole(element) {
     // Explicit role takes precedence
     const explicitRole = element.getAttribute('role');
-    if (explicitRole) return explicitRole;
+    if (explicitRole) {
+      return explicitRole;
+    }
 
     // Check implicit role
     const tagName = element.tagName.toLowerCase();
     const roleGetter = IMPLICIT_ROLES[tagName];
-    if (roleGetter) return roleGetter(element);
+    if (roleGetter) {
+      return roleGetter(element);
+    }
 
     return null;
   }
@@ -242,7 +248,9 @@
   function getAccessibleName(element) {
     // aria-label
     const ariaLabel = element.getAttribute('aria-label');
-    if (ariaLabel) return ariaLabel.trim();
+    if (ariaLabel) {
+      return ariaLabel.trim();
+    }
 
     // aria-labelledby
     const labelledBy = element.getAttribute('aria-labelledby');
@@ -251,13 +259,17 @@
         .split(' ')
         .map((id) => document.getElementById(id)?.textContent?.trim())
         .filter(Boolean);
-      if (labels.length) return labels.join(' ');
+      if (labels.length) {
+        return labels.join(' ');
+      }
     }
 
     // Label element (for form controls)
     if (element.id) {
       const label = document.querySelector(`label[for="${element.id}"]`);
-      if (label) return label.textContent.trim();
+      if (label) {
+        return label.textContent.trim();
+      }
     }
 
     // Wrapped in label
@@ -270,19 +282,27 @@
 
     // Title attribute
     const title = element.getAttribute('title');
-    if (title) return title.trim();
+    if (title) {
+      return title.trim();
+    }
 
     // Placeholder (for inputs)
     const placeholder = element.getAttribute('placeholder');
-    if (placeholder) return placeholder.trim();
+    if (placeholder) {
+      return placeholder.trim();
+    }
 
     // Alt text (for images)
     const alt = element.getAttribute('alt');
-    if (alt) return alt.trim();
+    if (alt) {
+      return alt.trim();
+    }
 
     // Text content (for buttons, links, etc.)
     const textContent = element.textContent?.trim();
-    if (textContent && textContent.length <= 100) return textContent;
+    if (textContent && textContent.length <= 100) {
+      return textContent;
+    }
 
     // Value (for inputs)
     if ('value' in element && element.value) {
@@ -299,14 +319,19 @@
    */
   function isInteractive(element) {
     const role = getRole(element);
-    if (role && INTERACTIVE_ROLES.has(role)) return true;
+    if (role && INTERACTIVE_ROLES.has(role)) {
+      return true;
+    }
 
     // Check for click handlers or tabindex
-    if (element.onclick || element.getAttribute('tabindex') === '0')
+    if (element.onclick || element.getAttribute('tabindex') === '0') {
       return true;
+    }
 
     // Contenteditable
-    if (element.isContentEditable) return true;
+    if (element.isContentEditable) {
+      return true;
+    }
 
     return false;
   }
@@ -322,10 +347,14 @@
     const { interactive, compact, depth, scope } = options;
 
     // Skip hidden elements
-    if (!isElementVisible(element)) return null;
+    if (!isElementVisible(element)) {
+      return null;
+    }
 
     // Check depth limit
-    if (depth !== null && currentDepth > depth) return null;
+    if (depth !== null && currentDepth > depth) {
+      return null;
+    }
 
     const role = getRole(element);
     const name = getAccessibleName(element);
@@ -361,14 +390,20 @@
 
       const node = { ref };
 
-      if (role) node.role = role;
-      if (name) node.name = name;
+      if (role) {
+        node.role = role;
+      }
+      if (name) {
+        node.name = name;
+      }
 
       // Add extra attributes based on role
       if (role === 'heading') {
         const level = element.getAttribute('aria-level') ||
           element.tagName.match(/h(\d)/i)?.[1];
-        if (level) node.level = parseInt(level);
+        if (level) {
+          node.level = parseInt(level);
+        }
       }
 
       if (role === 'checkbox' || role === 'radio' || role === 'switch') {
@@ -376,8 +411,12 @@
       }
 
       if (role === 'textbox' || role === 'searchbox' || role === 'combobox') {
-        if (element.value) node.value = element.value.slice(0, 50);
-        if (element.placeholder) node.placeholder = element.placeholder;
+        if (element.value) {
+          node.value = element.value.slice(0, 50);
+        }
+        if (element.placeholder) {
+          node.placeholder = element.placeholder;
+        }
       }
 
       if (element.disabled || element.getAttribute('aria-disabled') === 'true') {
@@ -388,7 +427,9 @@
         node.required = true;
       }
 
-      if (children.length) node.children = children;
+      if (children.length) {
+        node.children = children;
+      }
 
       return node;
     }
@@ -434,17 +475,33 @@
 
       const parts = [];
 
-      if (node.role) parts.push(node.role);
-      if (node.name) parts.push(`"${node.name}"`);
+      if (node.role) {
+        parts.push(node.role);
+      }
+      if (node.name) {
+        parts.push(`"${node.name}"`);
+      }
 
       const attrs = [];
       attrs.push(`ref=${node.ref}`);
-      if (node.level) attrs.push(`level=${node.level}`);
-      if (node.checked !== undefined) attrs.push(node.checked ? 'checked' : 'unchecked');
-      if (node.disabled) attrs.push('disabled');
-      if (node.required) attrs.push('required');
-      if (node.value) attrs.push(`value="${node.value}"`);
-      if (node.placeholder) attrs.push(`placeholder="${node.placeholder}"`);
+      if (node.level) {
+        attrs.push(`level=${node.level}`);
+      }
+      if (node.checked !== undefined) {
+        attrs.push(node.checked ? 'checked' : 'unchecked');
+      }
+      if (node.disabled) {
+        attrs.push('disabled');
+      }
+      if (node.required) {
+        attrs.push('required');
+      }
+      if (node.value) {
+        attrs.push(`value="${node.value}"`);
+      }
+      if (node.placeholder) {
+        attrs.push(`placeholder="${node.placeholder}"`);
+      }
 
       const line = `${'  '.repeat(indent)}- ${parts.join(' ')} [${attrs.join('] [')}]`;
       lines.push(line);
@@ -826,7 +883,9 @@
 
     // Find by explicit role
     document.querySelectorAll(`[role="${role}"]`).forEach((el) => {
-      if (isElementVisible(el)) elements.push(el);
+      if (isElementVisible(el)) {
+        elements.push(el);
+      }
     });
 
     // Find by implicit role
@@ -942,7 +1001,9 @@
       NodeFilter.SHOW_ELEMENT,
       {
         acceptNode: (node) => {
-          if (!isElementVisible(node)) return NodeFilter.FILTER_REJECT;
+          if (!isElementVisible(node)) {
+            return NodeFilter.FILTER_REJECT;
+          }
           const nodeText = node.textContent?.toLowerCase() || '';
           if (exact ? nodeText === searchText : nodeText.includes(searchText)) {
             return NodeFilter.FILTER_ACCEPT;

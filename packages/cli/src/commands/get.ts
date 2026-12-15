@@ -14,25 +14,33 @@ export async function get(args: string[]): Promise<void> {
 
   switch (subcommand) {
     case 'text': {
-      if (!selector) error('Usage: fox-pilot get text <selector>');
+      if (!selector) {
+        error('Usage: fox-pilot get text <selector>');
+      }
       const result = await client.getText(selector);
       output({ text: result.text });
       break;
     }
     case 'html': {
-      if (!selector) error('Usage: fox-pilot get html <selector>');
+      if (!selector) {
+        error('Usage: fox-pilot get html <selector>');
+      }
       const result = await client.getHTML(selector);
       output({ html: result.html });
       break;
     }
     case 'value': {
-      if (!selector) error('Usage: fox-pilot get value <selector>');
+      if (!selector) {
+        error('Usage: fox-pilot get value <selector>');
+      }
       const result = await client.getValue(selector);
       output({ value: result.value });
       break;
     }
     case 'attr': {
-      if (!selector || !extra) error('Usage: fox-pilot get attr <selector> <attribute>');
+      if (!selector || !extra) {
+        error('Usage: fox-pilot get attr <selector> <attribute>');
+      }
       const result = await client.getAttribute(selector, extra);
       output({ attribute: extra, value: result.value });
       break;
@@ -48,7 +56,9 @@ export async function get(args: string[]): Promise<void> {
       break;
     }
     case 'count': {
-      if (!selector) error('Usage: fox-pilot get count <selector>');
+      if (!selector) {
+        error('Usage: fox-pilot get count <selector>');
+      }
       const result = await client.query(selector);
       output({ count: result.count });
       break;

@@ -7,7 +7,9 @@ import { success, error } from '../output.ts';
 
 export async function click(args: string[]): Promise<void> {
   const selector = args[0];
-  if (!selector) error('Usage: fox-pilot click <selector>');
+  if (!selector) {
+    error('Usage: fox-pilot click <selector>');
+  }
 
   const client = await getClient();
   await client.click(selector);
@@ -16,7 +18,9 @@ export async function click(args: string[]): Promise<void> {
 
 export async function dblclick(args: string[]): Promise<void> {
   const selector = args[0];
-  if (!selector) error('Usage: fox-pilot dblclick <selector>');
+  if (!selector) {
+    error('Usage: fox-pilot dblclick <selector>');
+  }
 
   const client = await getClient();
   await client.click(selector);
@@ -27,7 +31,9 @@ export async function dblclick(args: string[]): Promise<void> {
 export async function type(args: string[]): Promise<void> {
   const selector = args[0];
   const text = args.slice(1).join(' ');
-  if (!selector || !text) error('Usage: fox-pilot type <selector> <text>');
+  if (!selector || !text) {
+    error('Usage: fox-pilot type <selector> <text>');
+  }
 
   const client = await getClient();
   await client.type(selector, text);
@@ -37,7 +43,9 @@ export async function type(args: string[]): Promise<void> {
 export async function fill(args: string[]): Promise<void> {
   const selector = args[0];
   const text = args.slice(1).join(' ');
-  if (!selector || text === undefined) error('Usage: fox-pilot fill <selector> <text>');
+  if (!selector || text === undefined) {
+    error('Usage: fox-pilot fill <selector> <text>');
+  }
 
   const client = await getClient();
   await client.fill(selector, text);
@@ -47,7 +55,9 @@ export async function fill(args: string[]): Promise<void> {
 export async function press(args: string[]): Promise<void> {
   const key = args[0];
   const selector = args[1] || null;
-  if (!key) error('Usage: fox-pilot press <key> [selector]');
+  if (!key) {
+    error('Usage: fox-pilot press <key> [selector]');
+  }
 
   const client = await getClient();
   await client.press(key, selector);
@@ -57,7 +67,9 @@ export async function press(args: string[]): Promise<void> {
 export async function select(args: string[]): Promise<void> {
   const selector = args[0];
   const value = args[1];
-  if (!selector || !value) error('Usage: fox-pilot select <selector> <value>');
+  if (!selector || !value) {
+    error('Usage: fox-pilot select <selector> <value>');
+  }
 
   const client = await getClient();
   const result = await client.select(selector, value);
@@ -66,7 +78,9 @@ export async function select(args: string[]): Promise<void> {
 
 export async function check(args: string[]): Promise<void> {
   const selector = args[0];
-  if (!selector) error('Usage: fox-pilot check <selector>');
+  if (!selector) {
+    error('Usage: fox-pilot check <selector>');
+  }
 
   const client = await getClient();
   await client.check(selector);
@@ -75,7 +89,9 @@ export async function check(args: string[]): Promise<void> {
 
 export async function uncheck(args: string[]): Promise<void> {
   const selector = args[0];
-  if (!selector) error('Usage: fox-pilot uncheck <selector>');
+  if (!selector) {
+    error('Usage: fox-pilot uncheck <selector>');
+  }
 
   const client = await getClient();
   await client.uncheck(selector);
@@ -84,7 +100,9 @@ export async function uncheck(args: string[]): Promise<void> {
 
 export async function hover(args: string[]): Promise<void> {
   const selector = args[0];
-  if (!selector) error('Usage: fox-pilot hover <selector>');
+  if (!selector) {
+    error('Usage: fox-pilot hover <selector>');
+  }
 
   const client = await getClient();
   await client.hover(selector);
