@@ -215,7 +215,7 @@ fox-pilot console --clear            # Show, then clear
 fox-pilot errors                     # Uncaught errors and unhandled rejections
 ```
 
-Capture starts when the page starts loading: messages from before (for example in tabs open before the extension started) are missed.
+Capture starts when the page starts loading: messages from before (for example in tabs open before the extension started) are missed. Only session tabs (agent tabs) keep their messages: the user's own tabs give empty lists.
 
 ### JavaScript Execution
 

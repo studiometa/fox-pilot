@@ -321,7 +321,8 @@ await client.getErrors(options?: ErrorsOptions): Promise<{ tabId: number; errors
 
 - A `ConsoleMessage` has `level`, `text`, `url` (of the frame), `frameId` and `timestamp`.
 - A `PageError` has `type` (`uncaught` or `unhandledrejection`), `message`, `source`, `line`, `column`, `stack` (when known), `url`, `frameId` and `timestamp`.
-- The extension keeps the last 1000 messages and 200 errors of each tab, also after the tab loads a new page. `dropped` counts the older entries that it removed.
+- The extension keeps the last 1000 messages and 200 errors of each session tab (the agent tab of a session), also after the tab loads a new page. `dropped` counts the older entries that it removed.
+- The extension does not keep the messages and errors of the user's own tabs: for a tab that does not belong to a session, the lists are empty.
 
 A script of the extension starts in each frame at `document_start` and wraps the console of the page. Messages logged before it starts are missed (for example in tabs that were open before the extension started). Messages from workers are not captured.
 

@@ -799,8 +799,11 @@ describe('background agent tab', () => {
   });
 
   describe('console and errors', () => {
-    beforeEach(() => {
+    beforeEach(async () => {
       env = loadBackground();
+      // Fox Pilot keeps the entries of session tabs only: tab 1 becomes the
+      // agent tab of the default session
+      await env.run('switchTab', { tabId: 1 });
     });
 
     const send = (entries: object[], sender: object = { tab: { id: 1 }, frameId: 0 }) =>
@@ -911,8 +914,34 @@ describe('background agent tab', () => {
       expect((await env.run('getErrors', { tabId: 1 })).errors).toEqual([]);
     });
 
+    it('drops the entries of tabs that do not belong to a session', async () => {
+      const tab = await env.browser.tabs.create({ url: 'https://user-tab.example', active: false });
+      send([log('log', 'private'), { kind: 'error', type: 'uncaught', message: 'boom', url: 'https://user-tab.example/', timestamp: 1 }], { tab: { id: tab.id }, frameId: 0 });
+
+      expect((await env.run('getConsole', { tabId: tab.id })).messages).toEqual([]);
+      expect((await env.run('getErrors', { tabId: tab.id })).errors).toEqual([]);
+    });
+
+    it('keeps the entries of the locked tab of another session', async () => {
+      const { tabId } = await env.runAs('other', 'newTab');
+      send([log('log', 'other session')], { tab: { id: tabId }, frameId: 0 });
+
+      const result = await env.runAs('other', 'getConsole');
+      expect(result.messages.map((m: { text: string }) => m.text)).toEqual(['other session']);
+    });
+
+    it('removes the buffer when the tab no longer belongs to a session', async () => {
+      const { tabId } = await env.runAs('forgotten', 'newTab');
+      send([log('log', 'a')], { tab: { id: tabId }, frameId: 0 });
+
+      await env.runAs('forgotten', 'releaseSession', { forget: true });
+      send([log('log', 'b')], { tab: { id: tabId }, frameId: 0 });
+
+      expect((await env.run('getConsole', { tabId })).messages).toEqual([]);
+    });
+
     it('removes the buffers when the tab is closed', async () => {
-      const tab = await env.browser.tabs.create({ url: 'https://second.example', active: false });
+      const tab = { id: (await env.runAs('other', 'newTab')).tabId };
       send([log('log', 'a')], { tab: { id: tab.id }, frameId: 0 });
 
       await env.browser.tabs.remove(tab.id);
