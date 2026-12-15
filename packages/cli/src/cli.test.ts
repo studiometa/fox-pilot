@@ -1,5 +1,13 @@
 import { describe, it, expect } from 'vitest';
-import { parseActionOptions, parseArgs, parseGlobalOptions } from './args.ts';
+import {
+  parseActionOptions,
+  parseArgs,
+  parseGlobalOptions,
+  parseLoadState,
+  parseNavigationOptions,
+  parseSelectorState,
+  parseTimeout,
+} from './args.ts';
 import { formatError } from './output.ts';
 import { DEFAULT_CLI_SESSION, resolveSessionName } from './session.ts';
 
@@ -181,6 +189,45 @@ describe('parseActionOptions', () => {
   it('should reject a --timeout that is not a number', () => {
     const { flags } = parseArgs(['click', '@e1', '--timeout', 'soon']);
     expect(() => parseActionOptions(flags)).toThrow('Invalid --timeout: soon');
+  });
+});
+
+describe('wait and navigation options', () => {
+  it('should parse --timeout', () => {
+    expect(parseTimeout(parseArgs(['wait', '#a', '--timeout', '5000']).flags)).toBe(5000);
+    expect(parseTimeout(parseArgs(['wait', '#a']).flags)).toBeUndefined();
+  });
+
+  it('should parse --wait-until and --timeout for navigation', () => {
+    const { args, flags } = parseArgs(['open', 'example.com', '--wait-until', 'domcontentloaded', '--timeout', '10000']);
+    expect(args).toEqual(['open', 'example.com']);
+    expect(parseNavigationOptions(flags)).toEqual({ waitUntil: 'domcontentloaded', timeout: 10000 });
+  });
+
+  it('should reject an invalid --wait-until', () => {
+    const { flags } = parseArgs(['open', 'example.com', '--wait-until', 'idle']);
+    expect(() => parseNavigationOptions(flags)).toThrow(
+      'Invalid --wait-until: idle. Use one of: load, domcontentloaded, commit, none'
+    );
+  });
+
+  it('should parse --load with and without a state', () => {
+    expect(parseLoadState(parseArgs(['wait', '--load', 'networkidle']).flags)).toBe('networkidle');
+    expect(parseLoadState(parseArgs(['wait', '--load']).flags)).toBe('load');
+    expect(parseLoadState(parseArgs(['wait', '#a']).flags)).toBeUndefined();
+    expect(() => parseLoadState(parseArgs(['wait', '--load', 'idle']).flags)).toThrow('Invalid --load: idle');
+  });
+
+  it('should parse --state', () => {
+    const { args, flags } = parseArgs(['wait', '.spinner', '--state', 'hidden']);
+    expect(args).toEqual(['wait', '.spinner']);
+    expect(parseSelectorState(flags)).toBe('hidden');
+    expect(() => parseSelectorState(parseArgs(['wait', '#a', '--state', 'gone']).flags)).toThrow('Invalid --state: gone');
+  });
+
+  it('should parse --fn', () => {
+    const { flags } = parseArgs(['wait', '--fn', 'window.ready === true']);
+    expect(flags.fn).toBe('window.ready === true');
   });
 });
 

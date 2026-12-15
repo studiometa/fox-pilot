@@ -5,7 +5,7 @@
  */
 
 import { parseArgs as nodeParseArgs } from 'node:util';
-import type { ActionOptions, TabMode } from '@fox-pilot/client';
+import type { ActionOptions, LoadState, NavigationOptions, SelectorState, TabMode, WaitUntil } from '@fox-pilot/client';
 
 // =============================================================================
 // Types
@@ -49,12 +49,19 @@ const cliOptions = {
   text: { type: 'string' as const },
   url: { type: 'string' as const },
   timeout: { type: 'string' as const },
+  'wait-until': { type: 'string' as const },
+  state: { type: 'string' as const },
+  load: { type: 'string' as const },
+  fn: { type: 'string' as const },
   'tab-mode': { type: 'string' as const },
   'tab-id': { type: 'string' as const },
   session: { type: 'string' as const },
 };
 
 const TAB_MODES: readonly TabMode[] = ['window', 'group'];
+const WAIT_UNTIL_VALUES: readonly WaitUntil[] = ['load', 'domcontentloaded', 'commit', 'none'];
+const LOAD_STATES: readonly LoadState[] = ['load', 'domcontentloaded', 'networkidle'];
+const SELECTOR_STATES: readonly SelectorState[] = ['visible', 'hidden', 'attached', 'detached'];
 
 // =============================================================================
 // Parser
@@ -129,13 +136,91 @@ export function parseActionOptions(flags: Flags): ActionOptions {
     options.force = true;
   }
 
-  const timeout = flags.timeout;
+  const timeout = parseTimeout(flags);
   if (timeout !== undefined) {
-    if (typeof timeout !== 'string' || !/^\d+$/.test(timeout)) {
-      throw new Error(`Invalid --timeout: ${String(timeout)}. Use a number of milliseconds`);
-    }
-    options.timeout = Number(timeout);
+    options.timeout = timeout;
   }
 
   return options;
+}
+
+/**
+ * Read --timeout
+ *
+ * @param flags - Parsed flags
+ * @returns Timeout in ms, undefined without --timeout
+ * @throws Error when --timeout is not a number of milliseconds
+ */
+export function parseTimeout(flags: Flags): number | undefined {
+  const timeout = flags.timeout;
+  if (timeout === undefined) {
+    return undefined;
+  }
+  if (typeof timeout !== 'string' || !/^\d+$/.test(timeout)) {
+    throw new Error(`Invalid --timeout: ${String(timeout)}. Use a number of milliseconds`);
+  }
+  return Number(timeout);
+}
+
+/**
+ * Check that a flag value is one of the allowed values
+ */
+function parseChoice<T extends string>(flags: Flags, name: string, values: readonly T[]): T | undefined {
+  const value = flags[name];
+  if (value === undefined) {
+    return undefined;
+  }
+  if (typeof value !== 'string' || !(values as readonly string[]).includes(value)) {
+    throw new Error(`Invalid --${name}: ${String(value)}. Use one of: ${values.join(', ')}`);
+  }
+  return value as T;
+}
+
+/**
+ * Read the options of the navigation commands (--wait-until, --timeout)
+ *
+ * @param flags - Parsed flags
+ * @returns Navigation options
+ * @throws Error when a value is not valid
+ */
+export function parseNavigationOptions(flags: Flags): NavigationOptions {
+  const options: NavigationOptions = {};
+  const waitUntil = parseChoice(flags, 'wait-until', WAIT_UNTIL_VALUES);
+  if (waitUntil !== undefined) {
+    options.waitUntil = waitUntil;
+  }
+  const timeout = parseTimeout(flags);
+  if (timeout !== undefined) {
+    options.timeout = timeout;
+  }
+  return options;
+}
+
+/**
+ * Read the load state of `wait --load [state]` (default: load)
+ *
+ * @param flags - Parsed flags
+ * @returns The load state, undefined without --load
+ * @throws Error when the state is not valid
+ */
+export function parseLoadState(flags: Flags): LoadState | undefined {
+  if (flags.load === undefined) {
+    return undefined;
+  }
+  // A bare --load (no value) waits for the load event
+  if (flags.load === true) {
+    return 'load';
+  }
+  return parseChoice(flags, 'load', LOAD_STATES);
+}
+
+/**
+ * Read the element state of `wait <selector> --state <state>`
+ *
+ * @param flags - Parsed flags
+ * @returns The state, undefined without --state
+ * @throws Error when the state is not valid
+ */
+export function parseSelectorState(flags: Flags): SelectorState | undefined {
+  return parseChoice(flags, 'state', SELECTOR_STATES);
 }
