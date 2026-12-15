@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseArgs } from './args.ts';
+import { parseArgs, parseGlobalOptions } from './args.ts';
 
 describe('parseArgs', () => {
   describe('positional arguments', () => {
@@ -117,6 +117,50 @@ describe('parseArgs', () => {
       expect(result.args).toEqual(['click', '@e42']);
       expect(result.flags).toEqual({});
     });
+  });
+});
+
+describe('parseGlobalOptions', () => {
+  it('should return no options without global flags', () => {
+    const { flags } = parseArgs(['open', 'example.com']);
+    expect(parseGlobalOptions(flags)).toEqual({});
+  });
+
+  it('should parse --tab-mode window', () => {
+    const { args, flags } = parseArgs(['open', 'example.com', '--tab-mode', 'window']);
+    expect(args).toEqual(['open', 'example.com']);
+    expect(parseGlobalOptions(flags)).toEqual({ tabMode: 'window' });
+  });
+
+  it('should parse --tab-mode=group', () => {
+    const { flags } = parseArgs(['--tab-mode=group', 'snapshot', '-i']);
+    expect(parseGlobalOptions(flags)).toEqual({ tabMode: 'group' });
+  });
+
+  it('should reject an invalid --tab-mode', () => {
+    const { flags } = parseArgs(['open', 'example.com', '--tab-mode', 'popup']);
+    expect(() => parseGlobalOptions(flags)).toThrow('Invalid --tab-mode: popup');
+  });
+
+  it('should reject --tab-mode without a value', () => {
+    const { flags } = parseArgs(['open', '--tab-mode']);
+    expect(() => parseGlobalOptions(flags)).toThrow('Invalid --tab-mode');
+  });
+
+  it('should parse --tab-id as a number', () => {
+    const { args, flags } = parseArgs(['get', 'title', '--tab-id', '42']);
+    expect(args).toEqual(['get', 'title']);
+    expect(parseGlobalOptions(flags)).toEqual({ tabId: 42 });
+  });
+
+  it('should reject a --tab-id that is not a number', () => {
+    const { flags } = parseArgs(['get', 'title', '--tab-id', 'abc']);
+    expect(() => parseGlobalOptions(flags)).toThrow('Invalid --tab-id: abc');
+  });
+
+  it('should parse --tab-mode and --tab-id together', () => {
+    const { flags } = parseArgs(['click', '@e1', '--tab-mode', 'group', '--tab-id', '7']);
+    expect(parseGlobalOptions(flags)).toEqual({ tabMode: 'group', tabId: 7 });
   });
 });
 

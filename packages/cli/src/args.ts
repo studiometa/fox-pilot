@@ -5,6 +5,7 @@
  */
 
 import { parseArgs as nodeParseArgs } from 'node:util';
+import type { TabMode } from '@fox-pilot/client';
 
 // =============================================================================
 // Types
@@ -15,6 +16,11 @@ export type Flags = Record<string, string | boolean | undefined>;
 export interface ParsedArgs {
   args: string[];
   flags: Flags;
+}
+
+export interface GlobalOptions {
+  tabMode?: TabMode;
+  tabId?: number;
 }
 
 // =============================================================================
@@ -41,7 +47,11 @@ const cliOptions = {
   index: { type: 'string' as const },
   text: { type: 'string' as const },
   url: { type: 'string' as const },
+  'tab-mode': { type: 'string' as const },
+  'tab-id': { type: 'string' as const },
 };
+
+const TAB_MODES: readonly TabMode[] = ['window', 'group'];
 
 // =============================================================================
 // Parser
@@ -70,4 +80,34 @@ export function parseArgs(argv: string[]): ParsedArgs {
   }
 
   return { args: positionals, flags };
+}
+
+/**
+ * Read the options that apply to all commands (--tab-mode, --tab-id)
+ *
+ * @param flags - Parsed flags
+ * @returns Client options
+ * @throws Error when a value is not valid
+ */
+export function parseGlobalOptions(flags: Flags): GlobalOptions {
+  const options: GlobalOptions = {};
+
+  const tabMode = flags['tab-mode'];
+  if (tabMode !== undefined) {
+    if (typeof tabMode !== 'string' || !(TAB_MODES as readonly string[]).includes(tabMode)) {
+      throw new Error(`Invalid --tab-mode: ${String(tabMode)}. Use one of: ${TAB_MODES.join(', ')}`);
+    }
+    options.tabMode = tabMode as TabMode;
+  }
+
+  const tabId = flags['tab-id'];
+  if (tabId !== undefined) {
+    const id = typeof tabId === 'string' && /^\d+$/.test(tabId) ? Number(tabId) : Number.NaN;
+    if (Number.isNaN(id)) {
+      throw new Error(`Invalid --tab-id: ${String(tabId)}. Use a tab ID from 'fox-pilot tab --json'`);
+    }
+    options.tabId = id;
+  }
+
+  return options;
 }
