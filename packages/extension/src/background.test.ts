@@ -760,6 +760,90 @@ describe('background agent tab', () => {
       });
     });
 
+    it('navigate fails with NAVIGATION_FAILED when the error page commits and loads', async () => {
+      env.navigation.auto = false;
+      const state = track(env.run('navigate', { url: 'https://localhost:1', tabId: 1 }));
+      await flush();
+
+      env.navigation.start(1, 'https://localhost:1');
+      env.webNavigation.onErrorOccurred.emit({ tabId: 1, frameId: 0, url: 'https://localhost:1', error: 'NS_ERROR_CONNECTION_REFUSED' });
+      // Firefox commits and loads its error page with the URL of the page
+      env.navigation.commit(1, 'https://localhost:1');
+      env.navigation.domContentLoaded(1, 'https://localhost:1');
+      env.navigation.complete(1, 'https://localhost:1');
+
+      await vi.waitFor(() => expect(state.settled).toBe(true));
+      expect(state.error).toMatchObject({
+        code: 'NAVIGATION_FAILED',
+        message: 'Navigation failed: NS_ERROR_CONNECTION_REFUSED',
+      });
+    });
+
+    it('navigate succeeds when a new navigation replaces a failed one', async () => {
+      env.navigation.auto = false;
+      const state = track(env.run('navigate', { url: 'https://unknown.invalid', tabId: 1 }));
+      await flush();
+
+      env.navigation.start(1, 'https://unknown.invalid');
+      env.webNavigation.onErrorOccurred.emit({ tabId: 1, frameId: 0, url: 'https://unknown.invalid', error: 'NS_ERROR_UNKNOWN_HOST' });
+      env.navigation.load(1, 'https://fallback.example');
+
+      await vi.waitFor(() => expect(state.settled).toBe(true));
+      expect(state.error).toBeUndefined();
+    });
+
+    it('navigate ignores an aborted load when the page goes on loading', async () => {
+      env.navigation.auto = false;
+      const state = track(env.run('navigate', { url: 'https://example.com' }));
+      await vi.waitFor(() => expect(env.browser.tabs.update).toHaveBeenCalled());
+      const { agentTabId } = await env.run('getConfig');
+
+      // The first load of a new tab: Firefox aborts it (NS_BINDING_ABORTED),
+      // then loads the page in another process
+      env.navigation.start(agentTabId, 'https://example.com');
+      env.navigation.commit(agentTabId, 'https://example.com');
+      env.webNavigation.onErrorOccurred.emit({ tabId: agentTabId, frameId: 0, url: 'https://example.com', error: 'Error code 2152398850' });
+      env.navigation.domContentLoaded(agentTabId, 'https://example.com');
+      env.navigation.complete(agentTabId, 'https://example.com');
+
+      await vi.waitFor(() => expect(state.settled).toBe(true));
+      expect(state.error).toBeUndefined();
+      expect(state.value.url).toBe('https://example.com');
+    });
+
+    it('navigate ignores the errors of an earlier navigation', async () => {
+      env.navigation.auto = false;
+      const state = track(env.run('navigate', { url: 'https://example.com', tabId: 1 }));
+      await flush();
+
+      env.navigation.start(1, 'https://example.com');
+      env.webNavigation.onErrorOccurred.emit({ tabId: 1, frameId: 0, url: 'https://user.example', error: 'NS_ERROR_FAILURE' });
+      env.navigation.commit(1, 'https://example.com');
+      env.navigation.domContentLoaded(1, 'https://example.com');
+      env.navigation.complete(1, 'https://example.com');
+
+      await vi.waitFor(() => expect(state.settled).toBe(true));
+      expect(state.error).toBeUndefined();
+    });
+
+    it('navigate fails when an aborted load does not go on', async () => {
+      vi.useFakeTimers();
+      env.navigation.auto = false;
+      const outcome = env
+        .run('navigate', { url: 'https://example.com', tabId: 1 })
+        .then(() => null, (error: unknown) => error);
+      await vi.advanceTimersByTimeAsync(0);
+
+      env.navigation.start(1, 'https://example.com');
+      env.webNavigation.onErrorOccurred.emit({ tabId: 1, frameId: 0, url: 'https://example.com', error: 'NS_BINDING_ABORTED' });
+      await vi.advanceTimersByTimeAsync(5000);
+
+      expect(await outcome).toMatchObject({
+        code: 'NAVIGATION_FAILED',
+        message: 'Navigation failed: NS_BINDING_ABORTED',
+      });
+    });
+
     it('navigate fails with TIMEOUT when the page does not load in time', async () => {
       env.navigation.auto = false;
 
