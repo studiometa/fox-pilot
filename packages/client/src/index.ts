@@ -167,6 +167,101 @@ export type ActionErrorCode =
   /** check or uncheck clicked the element, but its state did not change */
   | 'STATE_NOT_CHANGED';
 
+/**
+ * When a navigation command (navigate, back, forward, reload) returns:
+ * - `load`: after the load event of the page (default)
+ * - `domcontentloaded`: after the DOMContentLoaded event
+ * - `commit`: when the browser starts to receive the new page
+ * - `none`: at once, without waiting
+ */
+export type WaitUntil = 'load' | 'domcontentloaded' | 'commit' | 'none';
+
+export const WAIT_UNTIL_VALUES: readonly WaitUntil[] = ['load', 'domcontentloaded', 'commit', 'none'];
+
+/**
+ * Load states for waitForLoadState(). `networkidle` waits until the page
+ * loads no new resource for 500 ms (an approximation: requests that are
+ * still pending are not seen).
+ */
+export type LoadState = 'load' | 'domcontentloaded' | 'networkidle';
+
+export const LOAD_STATES: readonly LoadState[] = ['load', 'domcontentloaded', 'networkidle'];
+
+/**
+ * Element states for waitForSelector()
+ */
+export type SelectorState = 'visible' | 'hidden' | 'attached' | 'detached';
+
+export const SELECTOR_STATES: readonly SelectorState[] = ['visible', 'hidden', 'attached', 'detached'];
+
+export interface NavigationOptions extends TabTargetOptions {
+  /** When the command returns (default: `load`) */
+  waitUntil?: WaitUntil;
+  /** Time in ms to wait for the page (default: 30000) */
+  timeout?: number;
+}
+
+export interface NavigationResult {
+  success: boolean;
+  tabId: number;
+  /** URL of the tab after the navigation */
+  url?: string;
+  title?: string;
+  /** false when back() or forward() had no history entry to go to */
+  navigated?: boolean;
+}
+
+export interface WaitForSelectorOptions extends TabTargetOptions {
+  /** State to wait for (default: `visible`) */
+  state?: SelectorState;
+}
+
+export interface WaitForUrlOptions extends TabTargetOptions {
+  /** Time in ms (default: 30000) */
+  timeout?: number;
+  /** Load state to wait for after the URL matches (default: `load`) */
+  waitUntil?: WaitUntil;
+}
+
+export interface WaitForLoadStateOptions extends TabTargetOptions {
+  /** Time in ms (default: 30000) */
+  timeout?: number;
+}
+
+export interface WaitForFunctionOptions extends TabTargetOptions {
+  /** Time in ms (default: 30000) */
+  timeout?: number;
+  /** Time in ms between two evaluations (default: 100) */
+  polling?: number;
+}
+
+/** Default time in ms to wait for the response of a command */
+const DEFAULT_REQUEST_TIMEOUT = 30000;
+/** Time in ms added to the timeout of a command for the response */
+const REQUEST_TIMEOUT_MARGIN = 6000;
+
+/**
+ * Time to wait for the response of a command. Commands with a `timeout`
+ * (or `ms`) param get this time and a margin, so that the extension can
+ * send its own timeout error first.
+ */
+export function getRequestTimeout(params: object = {}): number {
+  const { timeout, ms } = params as { timeout?: unknown; ms?: unknown };
+  const durations = [timeout, ms].filter(
+    (value): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0
+  );
+  const duration = durations.length ? Math.max(...durations) : DEFAULT_REQUEST_TIMEOUT;
+  return Math.max(DEFAULT_REQUEST_TIMEOUT, duration) + REQUEST_TIMEOUT_MARGIN;
+}
+
+/**
+ * Convert a URL pattern to the string format of the extension: a RegExp
+ * becomes "/source/flags"
+ */
+export function serializeUrlPattern(pattern: string | RegExp): string {
+  return pattern instanceof RegExp ? `/${pattern.source}/${pattern.flags}` : pattern;
+}
+
 export interface AgentConfig {
   tabMode: TabMode;
   defaultTabMode: TabMode;
@@ -384,13 +479,13 @@ export class FoxPilotClient {
 
       this.ws.send(JSON.stringify({ id, method, params: this.withTarget(method, params) }));
 
-      // Timeout after 30 seconds
+      // Wait longer than the timeout of the command itself
       setTimeout(() => {
         if (this.pendingRequests.has(id)) {
           this.pendingRequests.delete(id);
           reject(new Error(`Request timeout: ${method}`));
         }
-      }, 30000);
+      }, getRequestTimeout(params));
     });
   }
 
@@ -464,19 +559,22 @@ export class FoxPilotClient {
   // Navigation
   // ===========================================================================
 
-  async navigate(url: string, options: TabTargetOptions = {}): Promise<{ success: boolean; tabId: number }> {
+  /**
+   * Navigate and wait for the page load (see `waitUntil`)
+   */
+  async navigate(url: string, options: NavigationOptions = {}): Promise<NavigationResult> {
     return this.send('navigate', { url, ...options });
   }
 
-  async back(options: TabTargetOptions = {}): Promise<{ success: boolean }> {
+  async back(options: NavigationOptions = {}): Promise<NavigationResult> {
     return this.send('back', options);
   }
 
-  async forward(options: TabTargetOptions = {}): Promise<{ success: boolean }> {
+  async forward(options: NavigationOptions = {}): Promise<NavigationResult> {
     return this.send('forward', options);
   }
 
-  async reload(options: TabTargetOptions = {}): Promise<{ success: boolean }> {
+  async reload(options: NavigationOptions = {}): Promise<NavigationResult> {
     return this.send('reload', options);
   }
 
@@ -673,8 +771,37 @@ export class FoxPilotClient {
   // Waiting
   // ===========================================================================
 
-  async waitForSelector(selector: string, timeout = 30000, options: TabTargetOptions = {}): Promise<{ success: boolean; ref: string; element: unknown }> {
+  /**
+   * Wait for an element state (default: `visible`). For `visible` and
+   * `attached`, the result has a ref to the element.
+   */
+  async waitForSelector(selector: string, timeout = 30000, options: WaitForSelectorOptions = {}): Promise<{ success: boolean; state: SelectorState; ref?: string; element?: unknown }> {
     return this.send('waitForSelector', { selector, timeout, ...options });
+  }
+
+  /**
+   * Wait until the URL of the tab matches a pattern, then for the page load.
+   * Patterns: a glob (`**\/dashboard`, `*` does not match `/`), a RegExp,
+   * or a part of the URL.
+   */
+  async waitForUrl(pattern: string | RegExp, options: WaitForUrlOptions = {}): Promise<{ success: boolean; url: string }> {
+    return this.send('waitForUrl', { url: serializeUrlPattern(pattern), ...options });
+  }
+
+  /**
+   * Wait until the page reaches a load state (default: `load`)
+   */
+  async waitForLoadState(state: LoadState = 'load', options: WaitForLoadStateOptions = {}): Promise<{ success: boolean; state: LoadState }> {
+    return this.send('waitForLoadState', { state, ...options });
+  }
+
+  /**
+   * Wait until a JavaScript condition is truthy in the page. `code` is an
+   * expression (`document.querySelector('.done')`), a function, or a
+   * function body with `return`. The result has the value of the condition.
+   */
+  async waitForFunction<T = unknown>(code: string, options: WaitForFunctionOptions = {}): Promise<{ success: boolean; value: T }> {
+    return this.send('waitForFunction', { code, ...options });
   }
 
   async waitForText(text: string, timeout = 30000, options: TabTargetOptions = {}): Promise<{ success: boolean; found: boolean }> {

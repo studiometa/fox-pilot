@@ -112,11 +112,27 @@ client.disconnect(): void
 ### Navigation
 
 ```typescript
-await client.navigate(url: string, options?: TabTargetOptions): Promise<{ success: boolean; tabId: number }>
-await client.back(options?: TabTargetOptions): Promise<{ success: boolean }>
-await client.forward(options?: TabTargetOptions): Promise<{ success: boolean }>
-await client.reload(options?: TabTargetOptions): Promise<{ success: boolean }>
+await client.navigate(url: string, options?: NavigationOptions): Promise<NavigationResult>
+await client.back(options?: NavigationOptions): Promise<NavigationResult>
+await client.forward(options?: NavigationOptions): Promise<NavigationResult>
+await client.reload(options?: NavigationOptions): Promise<NavigationResult>
+
+interface NavigationOptions {
+  tabId?: number;
+  waitUntil?: 'load' | 'domcontentloaded' | 'commit' | 'none'; // default: 'load'
+  timeout?: number; // default: 30000
+}
+
+interface NavigationResult {
+  success: boolean;
+  tabId: number;
+  url?: string;   // URL after the navigation (redirects included)
+  title?: string;
+  navigated?: boolean; // false when back() or forward() had no page to go to
+}
 ```
+
+Navigation methods wait for the page (`webNavigation` events of the top frame). They throw `NAVIGATION_FAILED` when the page does not load, `TIMEOUT` after `timeout`, and `INVALID_WAIT_UNTIL` for an unknown `waitUntil`.
 
 ### Tab Management
 
@@ -231,10 +247,19 @@ await client.evaluate<T>(code: string): Promise<{ result: T } | { error: { code:
 ### Waiting
 
 ```typescript
-await client.waitForSelector(selector: string, timeout?: number, options?: TabTargetOptions): Promise<{ success: boolean; ref: string; element: unknown }>
+await client.waitForSelector(selector: string, timeout?: number, options?: { state?: SelectorState; tabId?: number }): Promise<{ success: boolean; state: SelectorState; ref?: string; element?: unknown }>
 await client.waitForText(text: string, timeout?: number, options?: TabTargetOptions): Promise<{ success: boolean; found: boolean }>
+await client.waitForUrl(pattern: string | RegExp, options?: { timeout?: number; waitUntil?: WaitUntil; tabId?: number }): Promise<{ success: boolean; url: string }>
+await client.waitForLoadState(state?: LoadState, options?: { timeout?: number; tabId?: number }): Promise<{ success: boolean; state: LoadState }>
+await client.waitForFunction<T>(code: string, options?: { timeout?: number; polling?: number; tabId?: number }): Promise<{ success: boolean; value: T }>
 await client.wait(ms: number): Promise<{ success: boolean }>
 ```
+
+- `waitForSelector` states: `visible` (default), `hidden` (not visible or not in the page), `attached`, `detached`. For `visible` and `attached`, the result has a `ref`.
+- `waitForUrl` patterns: a glob when the string contains `*` (`**` matches all characters, `*` all characters except `/`, full match), a `RegExp`, else a part of the URL. After the match, it waits for `waitUntil` (default `load`).
+- `waitForLoadState` states: `load` (default), `domcontentloaded`, `networkidle` (no new resource for 500 ms after the load; requests that are still pending are not seen).
+- `waitForFunction` code: an expression (`"window.appReady"`), a function (`"() => window.items.length > 3"`) or a function body with `return`. The result has the truthy value. An exception throws `EVAL_ERROR`.
+- All waits throw `TIMEOUT` after `timeout` ms (default 30000). The client waits for the response a little longer than `timeout`, so long waits work.
 
 ### Events
 
