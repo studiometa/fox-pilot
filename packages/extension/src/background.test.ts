@@ -806,8 +806,12 @@ describe('background agent tab', () => {
       await env.run('switchTab', { tabId: 1 });
     });
 
-    const send = (entries: object[], sender: object = { tab: { id: 1 }, frameId: 0 }) =>
-      env.browser.runtime.onMessage.emit({ type: 'foxPilotConsole', entries }, sender, () => {});
+    const send = (entries: object[], sender?: object) =>
+      env.browser.runtime.onMessage.emit(
+        { type: 'foxPilotConsole', entries },
+        sender ?? { tab: { id: 1 }, frameId: 0 },
+        () => null,
+      );
 
     const log = (level: string, text: string, extra: object = {}) =>
       ({ kind: 'console', level, text, url: 'https://user.example/', timestamp: 1, ...extra });
