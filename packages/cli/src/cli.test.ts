@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
+  applySecurityFlags,
   parseActionOptions,
   parseArgs,
   parseGlobalOptions,
@@ -12,6 +13,7 @@ import { formatFrames, parseFrameArg } from './frames.ts';
 import { formatConsoleMessages, formatPageErrors, parseLevels } from './console.ts';
 import { formatError, reportAction, setOutputJson } from './output.ts';
 import { DEFAULT_CLI_SESSION, DEFAULT_MCP_SESSION, getDefaultSessionName, resolveSessionName } from './session.ts';
+
 
 describe('parseArgs', () => {
   describe('positional arguments', () => {
@@ -365,6 +367,42 @@ describe('console command', () => {
       '    run@https://example.com/app.js:3:7',
       '✗ Unhandled promise rejection: nope',
     ].join('\n'));
+  });
+});
+
+describe('security flags', () => {
+  it('should parse the security flags', () => {
+    const result = parseArgs([
+      'open', 'example.com',
+      '--allowed-domains', 'example.com,example.org',
+      '--content-boundaries',
+      '--policy', 'evaluate=deny',
+    ]);
+    expect(result.args).toEqual(['open', 'example.com']);
+    expect(result.flags).toEqual({
+      'allowed-domains': 'example.com,example.org',
+      'content-boundaries': true,
+      policy: 'evaluate=deny',
+    });
+  });
+
+  it('should copy the security flags to the client environment variables', () => {
+    const env: Record<string, string | undefined> = { FOX_PILOT_POLICY: 'upload=confirm' };
+    applySecurityFlags(
+      { 'allowed-domains': 'example.com', 'content-boundaries': true, policy: 'evaluate=deny', json: true },
+      env
+    );
+    expect(env).toEqual({
+      FOX_PILOT_ALLOWED_DOMAINS: 'example.com',
+      FOX_PILOT_CONTENT_BOUNDARIES: '1',
+      FOX_PILOT_POLICY: 'evaluate=deny',
+    });
+  });
+
+  it('should keep the environment variables without flags', () => {
+    const env: Record<string, string | undefined> = { FOX_PILOT_ALLOWED_DOMAINS: 'example.com' };
+    applySecurityFlags({ json: true }, env);
+    expect(env).toEqual({ FOX_PILOT_ALLOWED_DOMAINS: 'example.com' });
   });
 });
 

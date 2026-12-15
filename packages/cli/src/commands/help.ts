@@ -136,6 +136,9 @@ BATCH:
                                 (reads stdin when no file is given)
     --stop-on-error             Skip the commands after the first failure
 
+SECURITY:
+  security                      Show the effective security settings
+
 OTHER:
   eval <javascript>             Execute JavaScript
   help                          Show this help
@@ -156,6 +159,17 @@ OPTIONS:
                                   <name>:    container with this name (created
                                              when missing) or cookie store ID
   --frame <frameId>             Run the command in this frame (see 'frame')
+  --allowed-domains <list>      Only allow these domains (comma-separated)
+  --content-boundaries          Wrap page content in markers with a nonce
+  --policy <rules>              Policy for sensitive actions, for example
+                                evaluate=confirm,upload=deny,newDomain=confirm
+                                (allow, confirm or deny)
+
+ENVIRONMENT:
+  FOX_PILOT_TOKEN               Authentication token
+  FOX_PILOT_ALLOWED_DOMAINS     Same as --allowed-domains
+  FOX_PILOT_CONTENT_BOUNDARIES  Same as --content-boundaries (1 or 0)
+  FOX_PILOT_POLICY              Same as --policy
 
 AGENT TAB:
   Commands run in a tab of their own, not in the tab you look at.
