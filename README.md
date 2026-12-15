@@ -247,6 +247,21 @@ fox-pilot session release            # Release the session (the tab stays open)
 
 If you close the agent tab of a session, its commands fail with `TAB_GONE` until `open` or `tab new` opens a new tab. When the last client of a session disconnects, the tab stays open and is no longer locked. The next client with the same session name gets the tab back, and its agent window. The agent window of an anonymous session closes when its client disconnects.
 
+#### Containers
+
+The agent tab can open in a [Firefox container](https://support.mozilla.org/kb/containers), so that the agent has its own cookies and logins. Add `--container` to any command:
+
+```bash
+fox-pilot container                                         # List containers
+fox-pilot open https://example.com --container "Fox Pilot"  # Container "Fox Pilot" (created when missing)
+fox-pilot snapshot -i --container "Fox Pilot"
+fox-pilot open https://example.com --container default      # No container: share your logins
+```
+
+The value is `default` (no container), a container name, or a cookie store ID (`firefox-container-1`). Without `--container`, the command uses the agent tab as it is. When the agent tab is in another container, a new agent tab opens in the correct container.
+
+The [client library](#client-library) also accepts `temporary`: a new container for the session, removed (with its tabs) when the client disconnects. The CLI cannot use it, because each CLI command is a separate session.
+
 #### JavaScript Execution
 
 ```bash
@@ -265,6 +280,7 @@ fox-pilot eval "window.scrollY"
 | `--force` | Skip the actionability checks of an action |
 | `--timeout <ms>` | Time limit of an action (default: 2000), a navigation or a wait (default: 30000) |
 | `--wait-until <event>` | When a navigation returns: `load` (default), `domcontentloaded`, `commit` or `none` |
+| `--container <name>` | Firefox container of the agent tab (see [Containers](#containers)) |
 | `--help` | Show help |
 | `--version` | Show version |
 

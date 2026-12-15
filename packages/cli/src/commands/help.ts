@@ -102,6 +102,9 @@ SESSIONS:
   session                       Show the session and its agent tab
   session release               Release the session (the tab stays open)
 
+CONTAINERS:
+  container                     List Firefox containers
+
 INSTALLATION:
   install                       Install native messaging host
   uninstall                     Uninstall native messaging host
@@ -119,6 +122,10 @@ OPTIONS:
   --tab-id <id>                 Run the command in this tab, not the agent tab
   --session <name>              Session name (default: $FOX_PILOT_SESSION or "cli")
                                 Each session has its own agent tab
+  --container <name>            Firefox container of the agent tab:
+                                  default: no container (share your logins)
+                                  <name>:  container with this name (created
+                                           when missing) or cookie store ID
 
 AGENT TAB:
   Commands run in a tab of their own, not in the tab you look at.
@@ -141,6 +148,7 @@ EXAMPLES:
   fox-pilot find role button click --name "Submit"
   fox-pilot wait --text "Success"
   fox-pilot screenshot /tmp/result.png
+  fox-pilot open example.com --container "Fox Pilot"
   fox-pilot open example.com --tab-mode group
   fox-pilot --session agent-2 open example.com
 `);

@@ -185,6 +185,14 @@ fox-pilot session release          # Release the session (the tab stays open)
 - `TAB_LOCKED`: the tab is the agent tab of another session. Do not use it.
 - `TAB_GONE`: the agent tab was closed. Run `fox-pilot open <url>` to open a new one.
 
+### Containers
+
+```bash
+fox-pilot container                              # List Firefox containers
+fox-pilot open <url> --container "Fox Pilot"     # Agent tab in a container (created when missing)
+fox-pilot open <url> --container default         # No container: share the user's logins
+```
+
 ### JavaScript Execution
 
 ```bash
@@ -269,6 +277,7 @@ fox-pilot snapshot -i
 | `--force`          | Skip the actionability checks |
 | `--timeout <ms>`   | Time limit: actions (default 2000), navigations and waits (default 30000) |
 | `--wait-until <e>` | Navigation: `load`, `domcontentloaded`, `commit`, `none` |
+| `--container <name>` | Container of the agent tab (`default`, a name or a cookie store ID) |
 | `-f, --full`       | Full page screenshot      |
 | `-i, --interactive`| Interactive elements only |
 | `-c, --compact`    | Compact snapshot          |

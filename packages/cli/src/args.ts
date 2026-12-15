@@ -21,6 +21,7 @@ export interface ParsedArgs {
 export interface GlobalOptions {
   tabMode?: TabMode;
   tabId?: number;
+  container?: string;
 }
 
 // =============================================================================
@@ -58,6 +59,7 @@ const cliOptions = {
   'tab-mode': { type: 'string' as const },
   'tab-id': { type: 'string' as const },
   session: { type: 'string' as const },
+  container: { type: 'string' as const },
 };
 
 const TAB_MODES: readonly TabMode[] = ['window', 'group'];
@@ -95,7 +97,8 @@ export function parseArgs(argv: string[]): ParsedArgs {
 }
 
 /**
- * Read the options that apply to all commands (--tab-mode, --tab-id)
+ * Read the options that apply to all commands (--tab-mode, --tab-id,
+ * --container)
  *
  * @param flags - Parsed flags
  * @returns Client options
@@ -119,6 +122,24 @@ export function parseGlobalOptions(flags: Flags): GlobalOptions {
       throw new Error(`Invalid --tab-id: ${String(tabId)}. Use a tab ID from 'fox-pilot tab --json'`);
     }
     options.tabId = id;
+  }
+
+  const container = flags.container;
+  if (container !== undefined) {
+    const name = typeof container === 'string' ? container.trim() : '';
+    if (!name) {
+      throw new Error('Missing value for --container. Use: default, a container name or a cookie store ID');
+    }
+    if (name === 'temporary') {
+      // Each CLI command is a separate session, so a temporary container
+      // would be removed at the end of each command.
+      throw new Error(
+        'The CLI cannot use a temporary container: each command is a separate session, ' +
+        'and the container is removed when the session ends. Use a container name, ' +
+        'or the client library for a temporary container'
+      );
+    }
+    options.container = name;
   }
 
   return options;
