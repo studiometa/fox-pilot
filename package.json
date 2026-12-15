@@ -19,7 +19,9 @@
     "build:cli": "npm run build -w packages/cli",
     "build:host": "bun build packages/native-host/src/host.ts --compile --outfile packages/native-host/dist/fox-pilot-host",
     "build:host:all": "bun build packages/native-host/src/host.ts --compile --outfile packages/native-host-darwin-arm64/bin/fox-pilot-host && echo 'Note: Cross-compilation not supported. Run on each target platform.'",
-    "lint": "npx oxlint --tsconfig tsconfig.json packages/",
+    "lint": "oxlint",
+    "lint:fix": "oxlint --fix",
+    "lint:types": "oxlint --type-aware",
     "typecheck": "tsc",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -47,7 +49,10 @@
     "node": ">=24.0.0"
   },
   "devDependencies": {
+    "@studiometa/oxlint-config": "0.3.1",
     "@types/bun": "^1.3.6",
+    "oxlint": "1.77.0",
+    "oxlint-tsgolint": "7.0.2001",
     "typescript": "^5.0.0",
     "vite": "^8.0.0-beta.8",
     "vitest": "^4.0.17"
