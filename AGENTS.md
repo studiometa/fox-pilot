@@ -164,6 +164,6 @@ Each merge into `main` starts a release. To ship several changes in one release,
 ## Debugging
 
 - Extension logs: Firefox DevTools (about:debugging → Inspect)
-- Native host logs: `/tmp/fox-pilot.log`
+- Native host logs: the host writes to stderr, and Firefox shows the stderr of native hosts in the Browser Console (Tools → Browser Tools → Browser Console)
 - Check port: `lsof -i :9222`
 - Test CLI: `bun run packages/cli/src/cli.ts get title`
