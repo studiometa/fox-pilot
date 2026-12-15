@@ -601,7 +601,7 @@ async function createUnfocusedWindow(url) {
     const previous = await browser.windows.getLastFocused().catch(() => null);
     const agentWindow = await browser.windows.create({ url });
     if (previous && previous.id !== undefined) {
-      await browser.windows.update(previous.id, { focused: true }).catch(() => {});
+      await browser.windows.update(previous.id, { focused: true }).catch(() => null);
     }
     return agentWindow;
   }
