@@ -1,62 +1,46 @@
 {
-  "$schema": "https://raw.githubusercontent.com/oxc-project/oxc/main/npm/oxlint/configuration_schema.json",
-  "categories": {
-    "correctness": "error",
-    "suspicious": "warn",
-    "perf": "warn"
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "extends": ["./node_modules/@studiometa/oxlint-config/oxlintrc.json"],
+  "plugins": ["typescript", "unicorn", "jsdoc", "import", "promise", "node", "vitest"],
+  "env": {
+    "node": true,
+    "es2024": true
   },
-  "plugins": ["typescript", "unicorn", "import", "promise"],
-  "rules": {
-    // TypeScript strict rules
-    "typescript/no-explicit-any": "warn",
-    "typescript/no-non-null-assertion": "warn",
-    "typescript/prefer-ts-expect-error": "error",
-    "typescript/no-floating-promises": "error",
-    "typescript/no-misused-promises": "error",
-    "typescript/await-thenable": "error",
-    "typescript/no-for-in-array": "error",
-    "typescript/consistent-type-imports": "warn",
-    "typescript/no-import-type-side-effects": "error",
-
-    // Import rules
-    "import/no-cycle": "error",
-    "import/no-self-import": "error",
-
-    // Promise rules
-    "promise/no-return-in-finally": "error",
-    "promise/valid-params": "error",
-    "promise/avoid-new": "off",
-
-    // Disable overly strict rules
-    "no-magic-numbers": "off",
-    "no-ternary": "off",
-    "sort-imports": "off",
-    "sort-keys": "off",
-    "prefer-destructuring": "off",
-    "radix": "off",
-    "require-await": "off",
-
-    // Unicorn adjustments
-    "unicorn/no-null": "off",
-    "unicorn/filename-case": "off",
-    "unicorn/prevent-abbreviations": "off",
-    "unicorn/no-array-reduce": "off",
-    "unicorn/no-array-for-each": "off",
-    "unicorn/numeric-separators-style": "off",
-    "unicorn/switch-case-braces": "off",
-    "unicorn/prefer-top-level-await": "off",
-    "unicorn/no-nested-ternary": "off",
-    "unicorn/catch-error-name": "off",
-    "unicorn/prefer-add-event-listener": "off",
-    "unicorn/prefer-set-has": "off",
-
-    // Allow await in loops for polling patterns
-    "no-await-in-loop": "off"
-  },
-  "ignorePatterns": [
-    "node_modules/",
-    "**/dist/",
-    "packages/extension/",
-    "**/*.test.ts"
-  ]
+  "overrides": [
+    {
+      // The CLI, the native host and the scripts print to the console.
+      "files": ["packages/cli/**", "packages/native-host/**", "scripts/**", "examples/**"],
+      "rules": {
+        "no-console": "off"
+      }
+    },
+    {
+      // The client sets the `on*` handlers of the WebSocket, which the tests mock.
+      "files": ["packages/client/**"],
+      "rules": {
+        "unicorn/prefer-add-event-listener": "off"
+      }
+    },
+    {
+      // Firefox extension: plain JavaScript in the browser, with the
+      // WebExtension `browser` global.
+      "files": ["packages/extension/**/*.js"],
+      "env": {
+        "node": false,
+        "browser": true,
+        "webextensions": true
+      }
+    },
+    {
+      "files": ["**/*.test.ts"],
+      "rules": {
+        "typescript/no-this-alias": "off",
+        "vitest/no-conditional-expect": "off",
+        "vitest/no-standalone-expect": "off",
+        "vitest/require-mock-type-parameters": "off",
+        "vitest/require-to-throw-message": "off"
+      }
+    }
+  ],
+  "ignorePatterns": ["dist", "node_modules", "coverage"]
 }
