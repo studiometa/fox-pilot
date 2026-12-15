@@ -36,7 +36,18 @@ const BOUNDARY_FIELDS = {
 };
 
 /** Commands that do not act on the content of a tab */
-const NO_TAB_COMMANDS = new Set(['getTabs', 'getConfig', 'getSecurityConfig', 'wait', 'newTab', 'closeTab']);
+const NO_TAB_COMMANDS = new Set([
+  'getTabs',
+  'getConfig',
+  'getSecurityConfig',
+  'wait',
+  'newTab',
+  'closeTab',
+  'releaseSession',
+  'getContainers',
+  // The security checks run for each command of the batch
+  'batch',
+]);
 
 /** Tabs that the agent opened (agent tabs and the tabs they opened) */
 const agentOwnedTabs = new Set();
@@ -193,6 +204,21 @@ async function getStoredSecuritySettings() {
   } catch (error) {
     return defaultSecuritySettings();
   }
+}
+
+/**
+ * Keep the security options that a client sends with a command, as they are,
+ * without the options that it does not set. A batch gives them to each of its
+ * commands.
+ * @param {{ allowedDomains?: unknown, contentBoundaries?: unknown, policy?: unknown }} options
+ * @returns {object}
+ */
+function getSecurityParams({ allowedDomains, contentBoundaries, policy } = {}) {
+  const params = {};
+  if (allowedDomains !== undefined) params.allowedDomains = allowedDomains;
+  if (contentBoundaries !== undefined) params.contentBoundaries = contentBoundaries;
+  if (policy !== undefined) params.policy = policy;
+  return params;
 }
 
 /**
@@ -588,7 +614,8 @@ async function enforceSecurity(method, params, security, options) {
 
   let tab = null;
   if (!NO_TAB_COMMANDS.has(method)) {
-    tab = await getTargetTab(params);
+    // navigate opens a new tab when the session tab was closed
+    tab = await getTargetTab(params, { recreate: method === 'navigate' });
     if (Object.keys(options).length > 0) {
       tabSecurityOptions.set(tab.id, options);
     }

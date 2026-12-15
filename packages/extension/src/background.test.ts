@@ -2473,6 +2473,89 @@ describe('security controls', () => {
       expect(env.request(userPopup.id, 'https://evil.test/')).toBeUndefined();
     });
 
+    it('checks the tabs of all the sessions', async () => {
+      env = loadBackground({ security: { allowedDomains: ['example.com'] } });
+      await env.runAs('a', 'navigate', { url: 'https://example.com/' });
+      await env.runAs('b', 'navigate', { url: 'https://example.com/' });
+      const tabA = (await env.runAs('a', 'getConfig')).agentTabId;
+      const tabB = (await env.runAs('b', 'getConfig')).agentTabId;
+
+      expect(tabA).not.toBe(tabB);
+      expect(await env.request(tabA, 'https://evil.test/')).toEqual({ cancel: true });
+      expect(await env.request(tabB, 'https://evil.test/')).toEqual({ cancel: true });
+    });
+
+    it('checks a user tab while a session uses it, and not after the session ends', async () => {
+      env = loadBackground();
+      env.tabs.get(1)!.url = 'https://example.com/';
+      await env.runAs('a', 'switchTab', { tabId: 1, allowedDomains: ['example.com'] });
+
+      expect(await env.request(1, 'https://evil.test/')).toEqual({ cancel: true });
+
+      await env.runAs('a', 'releaseSession', { forget: true });
+
+      expect(env.request(1, 'https://evil.test/')).toBeUndefined();
+    });
+
+    it('checks the tabs that a session tab opens', async () => {
+      env = loadBackground({ security: { allowedDomains: ['example.com'] } });
+      await env.runAs('b', 'navigate', { url: 'https://example.com/' });
+      const tabB = (await env.runAs('b', 'getConfig')).agentTabId;
+
+      const popup = env.openFromTab(tabB, 'about:blank');
+
+      expect(await env.request(popup.id, 'https://evil.test/')).toEqual({ cancel: true });
+    });
+
+    it('opens a new tab with navigate after the session tab was closed', async () => {
+      env = loadBackground({ security: { allowedDomains: ['example.com'] } });
+      const { tabId } = await env.run('newTab', { url: 'https://example.com/' });
+      await env.browser.tabs.remove(tabId);
+
+      await expect(env.run('getUrl')).rejects.toMatchObject({ code: 'TAB_GONE' });
+      const result = await env.run('navigate', { url: 'https://example.com/', waitUntil: 'none' });
+
+      expect(result.tabId).not.toBe(tabId);
+    });
+
+    it('does not open a tab for releaseSession, getContainers and batch', async () => {
+      env = loadBackground({ security: { allowedDomains: ['example.com'] } });
+
+      await env.run('getContainers');
+      await env.run('batch', { commands: [] });
+      await env.run('releaseSession', { forget: true });
+
+      expect(env.browser.windows.create).not.toHaveBeenCalled();
+      expect(env.browser.tabs.create).not.toHaveBeenCalled();
+    });
+
+    it('applies the security options of a batch to each of its commands', async () => {
+      env = loadBackground();
+
+      const result = await env.run('batch', {
+        allowedDomains: ['example.com'],
+        commands: [
+          { method: 'navigate', params: { url: 'https://example.com/', waitUntil: 'none' } },
+          // A command cannot remove the allowlist of the batch
+          { method: 'navigate', params: { url: 'https://evil.test/', allowedDomains: ['evil.test'] } },
+        ],
+      });
+
+      expect(result.results[0]).toMatchObject({ success: true });
+      expect(result.results[1]).toMatchObject({ success: false, error: { code: 'DOMAIN_NOT_ALLOWED' } });
+      const { agentTabId } = await env.run('getConfig');
+      expect(await env.request(agentTabId, 'https://evil.test/')).toEqual({ cancel: true });
+    });
+
+    it('checks the commands of a batch with the stored policy', async () => {
+      env = loadBackground({ security: { policy: { evaluate: 'deny' } } });
+
+      const result = await env.run('batch', { commands: [{ method: 'evaluate', params: { code: 'return 1' } }] });
+
+      expect(result.results[0]).toMatchObject({ success: false, error: { code: 'ACTION_DENIED' } });
+      expect(env.browser.tabs.sendMessage).not.toHaveBeenCalled();
+    });
+
     it('registers a blocking listener for top-level requests', () => {
       env = loadBackground();
       expect(env.browser.webRequest.onBeforeRequest.listeners).toHaveLength(1);
