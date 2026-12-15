@@ -268,6 +268,17 @@ fox-pilot snapshot -i --container temporary                 # Same container
 fox-pilot session release                                   # Remove the container and its tabs
 ```
 
+#### Frames (iframes)
+
+```bash
+fox-pilot frame                      # List frames of the tab (→ marks the selected frame)
+fox-pilot frame 5                    # Run next commands in frame 5
+fox-pilot frame main                 # Run next commands in the main frame again
+fox-pilot click @e2 --frame 5        # Run one command in frame 5
+```
+
+The content script runs in all frames, cross-origin iframes included. `snapshot` marks each iframe with its frame ID, for example `- iframe "Payment" [ref=@e7] [frameId=5]`. Refs (`@e1`) belong to the frame of their snapshot: take a snapshot in the frame before you use its refs. When the main frame loads a new page, the extension selects the main frame again.
+
 #### JavaScript Execution
 
 ```bash
@@ -287,6 +298,7 @@ fox-pilot eval "window.scrollY"
 | `--timeout <ms>` | Time limit of an action (default: 2000), a navigation or a wait (default: 30000) |
 | `--wait-until <event>` | When a navigation returns: `load` (default), `domcontentloaded`, `commit` or `none` |
 | `--container <name>` | Firefox container of the agent tab (see [Containers](#containers)) |
+| `--frame <frameId>` | Run the command in this frame (see `frame`) |
 | `--help` | Show help |
 | `--version` | Show version |
 

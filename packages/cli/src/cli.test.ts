@@ -8,6 +8,7 @@ import {
   parseSelectorState,
   parseTimeout,
 } from './args.ts';
+import { formatFrames, parseFrameArg } from './frames.ts';
 import { formatError, reportAction, setOutputJson } from './output.ts';
 import { DEFAULT_CLI_SESSION, resolveSessionName } from './session.ts';
 
@@ -168,6 +169,17 @@ describe('parseGlobalOptions', () => {
     expect(() => parseGlobalOptions(flags)).toThrow('Invalid --tab-id: abc');
   });
 
+  it('should parse --frame as a number', () => {
+    const { args, flags } = parseArgs(['click', '@e1', '--frame', '5']);
+    expect(args).toEqual(['click', '@e1']);
+    expect(parseGlobalOptions(flags)).toEqual({ frameId: 5 });
+  });
+
+  it('should reject a --frame that is not a number', () => {
+    const { flags } = parseArgs(['click', '@e1', '--frame', 'main']);
+    expect(() => parseGlobalOptions(flags)).toThrow('Invalid --frame: main');
+  });
+
   it('should parse --tab-mode and --tab-id together', () => {
     const { flags } = parseArgs(['click', '@e1', '--tab-mode', 'group', '--tab-id', '7']);
     expect(parseGlobalOptions(flags)).toEqual({ tabMode: 'group', tabId: 7 });
@@ -267,6 +279,37 @@ describe('wait and navigation options', () => {
   it('should parse --fn', () => {
     const { flags } = parseArgs(['wait', '--fn', 'window.ready === true']);
     expect(flags.fn).toBe('window.ready === true');
+  });
+});
+
+describe('frame command', () => {
+  it('should parse a frame ID or main/top', () => {
+    expect(parseFrameArg('12')).toBe(12);
+    expect(parseFrameArg('0')).toBe(0);
+    expect(parseFrameArg('main')).toBe(0);
+    expect(parseFrameArg('top')).toBe(0);
+    expect(parseFrameArg('abc')).toBeNull();
+    expect(parseFrameArg('-1')).toBeNull();
+  });
+
+  it('should format frames as a tree and mark the selected frame', () => {
+    const text = formatFrames([
+      { frameId: 0, parentFrameId: -1, url: 'https://example.com/', selected: false },
+      { frameId: 7, parentFrameId: 0, url: 'https://widget.example/', selected: true },
+      { frameId: 9, parentFrameId: 7, url: 'about:blank', selected: false },
+      { frameId: 8, parentFrameId: 0, url: 'https://ads.example/', selected: false },
+    ]);
+    expect(text).toBe([
+      '  [0] https://example.com/ [main]',
+      '→   [7] https://widget.example/',
+      '      [9] about:blank',
+      '    [8] https://ads.example/',
+    ].join('\n'));
+  });
+
+  it('should show frames whose parent is not listed', () => {
+    const text = formatFrames([{ frameId: 4, parentFrameId: 2, url: 'https://orphan.example/', selected: false }]);
+    expect(text).toBe('  [4] https://orphan.example/');
   });
 });
 

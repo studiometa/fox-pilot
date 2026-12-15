@@ -195,6 +195,17 @@ fox-pilot open <url> --container temporary       # New container for the session
 fox-pilot session release                        # Remove the temporary container and its tabs
 ```
 
+### Frames (iframes)
+
+```bash
+fox-pilot frame                    # List frames (→ marks the selected frame)
+fox-pilot frame 5                  # Run next commands in frame 5
+fox-pilot frame main               # Back to the main frame
+fox-pilot snapshot -i --frame 5    # Run one command in frame 5
+```
+
+Snapshots mark iframes as `iframe "Name" [ref=@e7] [frameId=5]`, cross-origin iframes included. Refs belong to the frame of their snapshot: snapshot the frame before you use its refs.
+
 ### JavaScript Execution
 
 ```bash
@@ -285,6 +296,7 @@ fox-pilot snapshot -i
 | `-c, --compact`    | Compact snapshot          |
 | `-d, --depth <n>`  | Limit snapshot depth      |
 | `-s, --scope <sel>`| Scope snapshot to selector|
+| `--frame <id>`     | Run command in this frame |
 
 ## Tips
 

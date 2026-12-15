@@ -48,6 +48,9 @@ import { session } from './session.ts';
 // Containers
 import { container } from './container.ts';
 
+// Frames
+import { frame } from './frame.ts';
+
 // JavaScript Evaluation
 import { evaluate } from './eval.ts';
 
@@ -104,6 +107,9 @@ export const commands: Record<string, CommandHandler> = {
 
   // Containers
   container,
+
+  // Frames
+  frame,
 
   // JavaScript Evaluation
   eval: evaluate,

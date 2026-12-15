@@ -22,6 +22,7 @@ export interface GlobalOptions {
   tabMode?: TabMode;
   tabId?: number;
   container?: string;
+  frameId?: number;
 }
 
 // =============================================================================
@@ -60,6 +61,7 @@ const cliOptions = {
   'tab-id': { type: 'string' as const },
   session: { type: 'string' as const },
   container: { type: 'string' as const },
+  frame: { type: 'string' as const },
 };
 
 const TAB_MODES: readonly TabMode[] = ['window', 'group'];
@@ -98,7 +100,7 @@ export function parseArgs(argv: string[]): ParsedArgs {
 
 /**
  * Read the options that apply to all commands (--tab-mode, --tab-id,
- * --container)
+ * --container, --frame)
  *
  * @param flags - Parsed flags
  * @returns Client options
@@ -135,6 +137,15 @@ export function parseGlobalOptions(flags: Flags): GlobalOptions {
     // "temporary" works too: the CLI uses a named session, which keeps its
     // temporary container between commands until "session release".
     options.container = name;
+  }
+
+  const frame = flags.frame;
+  if (frame !== undefined) {
+    const id = typeof frame === 'string' && /^\d+$/.test(frame) ? Number(frame) : Number.NaN;
+    if (Number.isNaN(id)) {
+      throw new Error(`Invalid --frame: ${String(frame)}. Use a frame ID from 'fox-pilot frame'`);
+    }
+    options.frameId = id;
   }
 
   return options;
