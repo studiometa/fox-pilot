@@ -27,7 +27,7 @@ async function checkStatus() {
   try {
     const response = await browser.runtime.sendMessage({ type: 'getStatus' });
     updateStatus(response.connected);
-  } catch (error) {
+  } catch {
     updateStatus(false);
   }
 }
