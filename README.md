@@ -64,6 +64,25 @@ fox-pilot press Enter
 fox-pilot screenshot /tmp/result.png
 ```
 
+### Agent Tab
+
+Fox Pilot does not use the tab that you look at. The first command opens a tab for the agent, and all later commands go to this agent tab. You can browse in your own tabs while an agent works, and the agent never activates a tab in your window.
+
+There are two tab modes. Select the default mode in the extension popup (default: `window`):
+
+| Mode | Description |
+|------|-------------|
+| `window` | The agent tab opens in a separate window, without focus. Later agent tabs open in the same window. |
+| `group` | The agent tab opens as a background tab in your current window, in a tab group named "Fox Pilot". If the tab group API is not available, the tab is not grouped. |
+
+To use a different mode for one command, add `--tab-mode window` or `--tab-mode group`. The mode applies when Fox Pilot opens a new agent tab. If you close the agent tab, its window or its group, the next command opens a new one.
+
+```bash
+fox-pilot open example.com --tab-mode group
+fox-pilot tab --json                 # Tab IDs, "agent": true marks the agent tab
+fox-pilot get title --tab-id 42      # Run one command in another tab
+```
+
 ### Commands
 
 #### Navigation
@@ -156,11 +175,12 @@ fox-pilot find text "Exact" --exact        # Exact match only
 #### Tab Management
 
 ```bash
-fox-pilot tab                        # List all tabs
-fox-pilot tab new                    # Open new tab
-fox-pilot tab new https://google.com # Open URL in new tab
-fox-pilot tab 2                      # Switch to tab index 2
-fox-pilot tab close                  # Close current tab
+fox-pilot tab                        # List all tabs (→ marks the agent tab)
+fox-pilot tab new                    # Open new agent tab
+fox-pilot tab new https://google.com # Open URL in new agent tab
+fox-pilot tab 2                      # Make tab index 2 the agent tab (not activated)
+fox-pilot tab close                  # Close the agent tab
+fox-pilot tab close 42               # Close tab with ID 42
 ```
 
 #### JavaScript Execution
@@ -175,6 +195,8 @@ fox-pilot eval "window.scrollY"
 | Option | Description |
 |--------|-------------|
 | `--json` | Output results as JSON |
+| `--tab-mode <window\|group>` | Where to open the agent tab for this command (default: popup setting) |
+| `--tab-id <id>` | Run the command in this tab, not in the agent tab |
 | `--help` | Show help |
 | `--version` | Show version |
 
