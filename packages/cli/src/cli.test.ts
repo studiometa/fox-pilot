@@ -189,9 +189,9 @@ describe('parseGlobalOptions', () => {
     expect(() => parseGlobalOptions({ container: true })).toThrow('Missing value for --container');
   });
 
-  it('should reject a temporary container', () => {
+  it('should accept a temporary container', () => {
     const { flags } = parseArgs(['open', 'example.com', '--container', 'temporary']);
-    expect(() => parseGlobalOptions(flags)).toThrow('cannot use a temporary container');
+    expect(parseGlobalOptions(flags)).toEqual({ container: 'temporary' });
   });
 
   it('should parse --container with the tab options', () => {

@@ -191,6 +191,8 @@ fox-pilot session release          # Release the session (the tab stays open)
 fox-pilot container                              # List Firefox containers
 fox-pilot open <url> --container "Fox Pilot"     # Agent tab in a container (created when missing)
 fox-pilot open <url> --container default         # No container: share the user's logins
+fox-pilot open <url> --container temporary       # New container for the session
+fox-pilot session release                        # Remove the temporary container and its tabs
 ```
 
 ### JavaScript Execution
@@ -277,7 +279,7 @@ fox-pilot snapshot -i
 | `--force`          | Skip the actionability checks |
 | `--timeout <ms>`   | Time limit: actions (default 2000), navigations and waits (default 30000) |
 | `--wait-until <e>` | Navigation: `load`, `domcontentloaded`, `commit`, `none` |
-| `--container <name>` | Container of the agent tab (`default`, a name or a cookie store ID) |
+| `--container <name>` | Container of the agent tab (`default`, `temporary`, a name or a cookie store ID) |
 | `-f, --full`       | Full page screenshot      |
 | `-i, --interactive`| Interactive elements only |
 | `-c, --compact`    | Compact snapshot          |
