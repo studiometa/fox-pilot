@@ -25,7 +25,7 @@ export const SESSION_NAME_PATTERN = /^[\w.-]{1,64}$/;
  * @returns the session name, or null when no name is given
  * @throws when the name is not valid
  */
-export function parseSessionName(value: unknown): string | null {
+export function parseSessionName(value?: unknown): string | null {
   if (value === undefined || value === null || value === '') {
     return null;
   }

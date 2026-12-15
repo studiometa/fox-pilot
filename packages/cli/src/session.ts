@@ -13,7 +13,7 @@ export const DEFAULT_CLI_SESSION = 'cli';
  * Resolve the session name: --session flag > FOX_PILOT_SESSION > "cli"
  */
 export function resolveSessionName(
-  flag: string | boolean | undefined,
+  flag?: string | boolean,
   env: string | undefined = process.env.FOX_PILOT_SESSION
 ): string {
   if (typeof flag === 'string' && flag !== '') {
