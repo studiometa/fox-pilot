@@ -992,14 +992,30 @@ async function executeInContentScript(action, params = {}, target = params) {
   const { tabId, tabMode, session, ...actionParams } = params;
   const message = { action, params: actionParams };
 
+  let response;
   try {
-    const response = await browser.tabs.sendMessage(tab.id, message);
-    return response;
+    response = await browser.tabs.sendMessage(tab.id, message);
   } catch {
     // Content script might not be loaded, try injecting it
     await browser.tabs.executeScript(tab.id, { file: 'content.js' });
-    return browser.tabs.sendMessage(tab.id, message);
+    response = await browser.tabs.sendMessage(tab.id, message);
   }
+
+  return unwrapContentResponse(response);
+}
+
+/**
+ * Turn an error sent by the content script into a rejected command, so that
+ * the client gets `success: false` with the error code.
+ * @param {any} response
+ * @returns {any}
+ */
+function unwrapContentResponse(response) {
+  if (response && response.__foxPilotError) {
+    const { code, message } = response.__foxPilotError;
+    throw createError(code || 'CONTENT_SCRIPT_ERROR', message || 'Content script error');
+  }
+  return response;
 }
 
 // ============================================================================
