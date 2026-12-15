@@ -18,10 +18,15 @@
     "tabGroups",
     "contextualIdentities",
     "cookies",
+    "webRequest",
+    "webRequestBlocking",
+    "notifications",
+
     "<all_urls>"
   ],
   "background": {
     "scripts": [
+      "security.js",
       "background.js"
     ],
     "persistent": true

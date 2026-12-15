@@ -288,7 +288,7 @@ async function executeCommand(method, params, sessionId) {
   };
 
   const handler = commands[method];
-  if (!handler) {
+  if (!handler && method !== 'getSecurityConfig') {
     const error = new Error(`Unknown method: ${method}`);
     error.code = 'UNKNOWN_METHOD';
     throw error;
@@ -299,8 +299,28 @@ async function executeCommand(method, params, sessionId) {
     session.active = true;
   }
 
+  // Security controls (see security.js)
+  const { allowedDomains, contentBoundaries, policy, ...clientParams } = params || {};
+  const securityOptions = parseSecurityOptions({ allowedDomains, contentBoundaries, policy });
+  const security = mergeSecuritySettings(await getStoredSecuritySettings(), securityOptions);
+
+  if (method === 'getSecurityConfig') {
+    return describeSecurity(security);
+  }
+
   // The session always comes from the message, never from the client params
-  return handler({ ...params, session: session.id });
+  const commandParams = { ...clientParams, session: session.id };
+
+  await enforceSecurity(method, commandParams, security, securityOptions);
+
+  const result = await handler(commandParams);
+
+  if (method === 'newTab' && result && result.tabId !== undefined) {
+    rememberTabSecurityOptions(result.tabId, securityOptions);
+  }
+
+  return security.contentBoundaries ? applyContentBoundaries(method, result) : result;
+
 }
 
 // ============================================================================
@@ -1920,6 +1940,8 @@ async function createAgentTab(session, mode, url, cookieStoreId) {
       : await createTabInAgentWindow(session, tabUrl, cookieStoreId);
   session.tabId = tab.id;
   session.tabGone = false;
+  markAgentTab(tab.id);
+
   return tab;
 }
 
@@ -2240,8 +2262,12 @@ removeAllTemporaryContainers();
 // Connect to native host on startup
 connectToNativeHost();
 
+// Register the request checks of the security controls
+initSecurity();
+
 // When the user closes the tab of a session, commands of the session fail with
 // TAB_GONE until navigate or newTab opens a new tab.
+
 browser.tabs.onRemoved.addListener((tabId) => {
   for (const session of sessions.values()) {
     if (session.tabId === tabId) {
@@ -2348,6 +2374,20 @@ browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.type === 'getStatus') {
     const activeSessions = [...sessions.values()].filter((session) => session.active);
     sendResponse({ connected: isConnected, sessions: activeSessions.length });
+  }
+
+  // Only extension pages (the popup) can see and answer confirmations.
+  // Content scripts send messages with `sender.tab`.
+  if (sender && sender.tab) {
+    return;
+  }
+
+  if (message.type === 'getConfirmations') {
+    sendResponse({ confirmations: listConfirmations() });
+  }
+
+  if (message.type === 'resolveConfirmation') {
+    sendResponse({ resolved: resolveConfirmation(message.id, message.allowed === true) });
   }
 });
 
