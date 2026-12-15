@@ -86,6 +86,12 @@ function createBrowser({
     onReferenceFragmentUpdated: createEvent(),
     onHistoryStateUpdated: createEvent(),
   };
+  const navigationOnCommitted = webNavigation.onCommitted;
+
+  // Frames by tab ID. A tab without an entry has only its main frame.
+  const frames = new Map<number, Array<{ frameId: number; parentFrameId: number; url: string }>>();
+  const getFrames = (tabId: number) =>
+    frames.get(tabId) ?? [{ frameId: 0, parentFrameId: -1, url: tabs.get(tabId)?.url ?? 'about:blank' }];
 
   /**
    * Page loads. With `auto`, a navigation emits all its events at once
@@ -207,7 +213,17 @@ function createBrowser({
       onRemoved: tabsOnRemoved,
       onUpdated: tabsOnUpdated,
     },
-    webNavigation,
+    webNavigation: {
+      ...webNavigation,
+      getAllFrames: vi.fn(async ({ tabId }: { tabId: number }) => getFrames(tabId).map((f) => ({ ...f }))),
+      getFrame: vi.fn(async ({ tabId, frameId }: { tabId: number; frameId: number }) => {
+        const frame = getFrames(tabId).find((f) => f.frameId === frameId);
+        if (!frame) {
+          throw new Error(`No frame ${frameId} in tab ${tabId}`);
+        }
+        return { ...frame };
+      }),
+    },
     windows: {
       create: vi.fn(async ({ url, focused, cookieStoreId }: { url: string; focused?: boolean; cookieStoreId?: string }) => {
         const win = { id: nextWindowId++, focused: focused !== false };
@@ -302,7 +318,20 @@ function createBrowser({
     windowsOnFocusChanged.emit(windowId);
   };
 
-  return { browser, tabs, windows, groups, containers, storage, closeWindow, focusWindow, navigation, webNavigation };
+  return {
+    browser,
+    tabs,
+    windows,
+    groups,
+    containers,
+    storage,
+    frames,
+    closeWindow,
+    focusWindow,
+    navigation,
+    webNavigation,
+    navigationOnCommitted,
+  };
 }
 
 /**
@@ -592,7 +621,7 @@ describe('background agent tab', () => {
         action: 'click',
         params: { selector: '#button' },
         refBase: 1,
-      });
+      }, { frameId: 0 });
     });
 
     it('strips target params from pass-through commands', async () => {
@@ -602,7 +631,7 @@ describe('background agent tab', () => {
         action: 'snapshot',
         params: { interactive: true },
         refBase: 1,
-      });
+      }, { frameId: 0 });
     });
 
     it('captures the agent tab with captureTab', async () => {
@@ -651,6 +680,124 @@ describe('background agent tab', () => {
     });
   });
 
+  describe('frames', () => {
+    const FRAMES = [
+      { frameId: 0, parentFrameId: -1, url: 'https://user.example/' },
+      { frameId: 7, parentFrameId: 0, url: 'https://cross-origin.example/widget' },
+      { frameId: 9, parentFrameId: 7, url: 'about:blank' },
+    ];
+
+    beforeEach(() => {
+      env = loadBackground();
+      env.frames.set(1, FRAMES);
+    });
+
+    it('lists the frames of the tab, main frame selected by default', async () => {
+      const result = await env.run('getFrames', { tabId: 1 });
+
+      expect(env.browser.webNavigation.getAllFrames).toHaveBeenCalledWith({ tabId: 1 });
+      expect(result.tabId).toBe(1);
+      expect(result.selectedFrameId).toBe(0);
+      expect(result.frames).toEqual([
+        { frameId: 0, parentFrameId: -1, url: 'https://user.example/', selected: true },
+        { frameId: 7, parentFrameId: 0, url: 'https://cross-origin.example/widget', selected: false },
+        { frameId: 9, parentFrameId: 7, url: 'about:blank', selected: false },
+      ]);
+    });
+
+    it('sends a per-command frameId to that frame only', async () => {
+      await env.run('click', { selector: '@e1', tabId: 1, frameId: 7 });
+
+      expect(env.browser.tabs.sendMessage).toHaveBeenCalledWith(1, {
+        action: 'click',
+        params: { selector: '@e1' },
+        refBase: 1,
+      }, { frameId: 7 });
+    });
+
+    it('strips frameId from pass-through commands', async () => {
+      await env.run('snapshot', { interactive: true, tabId: 1, frameId: 9 });
+
+      expect(env.browser.tabs.sendMessage).toHaveBeenCalledWith(1, {
+        action: 'snapshot',
+        params: { interactive: true },
+        refBase: 1,
+      }, { frameId: 9 });
+    });
+
+    it('uses the selected frame for later commands', async () => {
+      const result = await env.run('selectFrame', { frameId: 7, tabId: 1 });
+      expect(result).toMatchObject({ success: true, tabId: 1, frameId: 7, url: 'https://cross-origin.example/widget' });
+
+      await env.run('getText', { tabId: 1 });
+      expect(env.browser.tabs.sendMessage).toHaveBeenLastCalledWith(1, expect.objectContaining({ action: 'getText' }), { frameId: 7 });
+
+      const { selectedFrameId, frames } = await env.run('getFrames', { tabId: 1 });
+      expect(selectedFrameId).toBe(7);
+      expect(frames.find((f: { frameId: number }) => f.frameId === 7).selected).toBe(true);
+    });
+
+    it('lets a per-command frameId override the selected frame', async () => {
+      await env.run('selectFrame', { frameId: 7, tabId: 1 });
+      await env.run('getText', { tabId: 1, frameId: 0 });
+
+      expect(env.browser.tabs.sendMessage).toHaveBeenLastCalledWith(1, expect.anything(), { frameId: 0 });
+    });
+
+    it('keeps the selection per tab', async () => {
+      await env.run('selectFrame', { frameId: 7, tabId: 1 });
+      await env.run('getText');
+
+      const { agentTabId } = await env.run('getConfig');
+      expect(env.browser.tabs.sendMessage).toHaveBeenLastCalledWith(agentTabId, expect.anything(), { frameId: 0 });
+    });
+
+    it('selects the main frame again with frameId 0', async () => {
+      await env.run('selectFrame', { frameId: 7, tabId: 1 });
+      await env.run('selectFrame', { frameId: 0, tabId: 1 });
+
+      expect((await env.run('getFrames', { tabId: 1 })).selectedFrameId).toBe(0);
+    });
+
+    it('fails with FRAME_NOT_FOUND for an unknown frame', async () => {
+      await expect(env.run('selectFrame', { frameId: 42, tabId: 1 })).rejects.toMatchObject({ code: 'FRAME_NOT_FOUND' });
+    });
+
+    it('fails with INVALID_FRAME_ID for an invalid frame ID', async () => {
+      await expect(env.run('selectFrame', { frameId: -1, tabId: 1 })).rejects.toMatchObject({ code: 'INVALID_FRAME_ID' });
+      await expect(env.run('click', { selector: '#a', tabId: 1, frameId: 'x' })).rejects.toMatchObject({ code: 'INVALID_FRAME_ID' });
+    });
+
+    it('resets the selection when the main frame navigates', async () => {
+      await env.run('selectFrame', { frameId: 7, tabId: 1 });
+
+      env.navigationOnCommitted.emit({ tabId: 1, frameId: 9, url: 'https://inner.example' });
+      expect((await env.run('getFrames', { tabId: 1 })).selectedFrameId).toBe(7);
+
+      env.navigationOnCommitted.emit({ tabId: 1, frameId: 0, url: 'https://next.example' });
+      expect((await env.run('getFrames', { tabId: 1 })).selectedFrameId).toBe(0);
+    });
+
+    it('injects the content script in the target frame when it is missing', async () => {
+      env.browser.tabs.sendMessage.mockRejectedValueOnce(new Error('Could not establish connection'));
+
+      await env.run('getText', { tabId: 1, frameId: 7 });
+
+      expect(env.browser.tabs.executeScript).toHaveBeenCalledWith(1, { file: 'content.js', frameId: 7 });
+      expect(env.browser.tabs.sendMessage).toHaveBeenCalledTimes(2);
+    });
+
+    it('fails with FRAME_NOT_FOUND and clears the selection when the selected frame is gone', async () => {
+      await env.run('selectFrame', { frameId: 7, tabId: 1 });
+      env.frames.set(1, [FRAMES[0]!]);
+      env.browser.tabs.sendMessage.mockRejectedValueOnce(new Error('Could not establish connection'));
+
+      await expect(env.run('getText', { tabId: 1 })).rejects.toMatchObject({ code: 'FRAME_NOT_FOUND' });
+      expect(env.browser.tabs.executeScript).not.toHaveBeenCalled();
+      expect((await env.run('getFrames', { tabId: 1 })).selectedFrameId).toBe(0);
+    });
+  });
+
   describe('content script results', () => {
     beforeEach(() => {
       env = loadBackground();
@@ -663,7 +810,7 @@ describe('background agent tab', () => {
         action: 'click',
         params: { selector: '#button', force: true, timeout: 500 },
         refBase: 1,
-      });
+      }, { frameId: 0 });
     });
 
     it('rejects the command with the code of a content script error', async () => {
@@ -1057,7 +1204,7 @@ describe('background agent tab', () => {
         action: 'waitForSelector',
         params: { selector: '.spinner', timeout: 500, state: 'hidden' },
         refBase: 1,
-      });
+      }, { frameId: 0 });
     });
 
     it('forwards the code and polling of waitForFunction', async () => {
@@ -1067,7 +1214,7 @@ describe('background agent tab', () => {
         action: 'waitForFunction',
         params: { code: 'window.ready', timeout: 30000, polling: 50 },
         refBase: 1,
-      });
+      }, { frameId: 0 });
     });
   });
 
@@ -1127,7 +1274,7 @@ describe('background agent tab', () => {
 
       await env.run('click', { selector: '#button', tabId: 1 });
 
-      expect(env.browser.tabs.executeScript).toHaveBeenCalledWith(1, { file: 'content.js' });
+      expect(env.browser.tabs.executeScript).toHaveBeenCalledWith(1, { file: 'content.js', frameId: 0 });
       expect(env.browser.tabs.sendMessage).toHaveBeenCalledTimes(2);
     });
 
@@ -1138,7 +1285,7 @@ describe('background agent tab', () => {
         action: 'press',
         params: { key: 'Enter', selector: '#q', observe: true },
         refBase: 1,
-      });
+      }, { frameId: 0 });
     });
   });
 });
@@ -1614,7 +1761,7 @@ describe('background containers', () => {
       action: 'snapshot',
       params: { interactive: true },
       refBase: 1,
-    });
+    }, { frameId: 0 });
   });
 
   describe('temporary container', () => {

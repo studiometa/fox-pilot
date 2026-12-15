@@ -311,6 +311,8 @@
     h6: () => 'heading',
     header: () => 'banner',
     hr: () => 'separator',
+    iframe: () => 'iframe',
+    frame: () => 'iframe',
     img: (el) => (el.getAttribute('alt') ? 'img' : 'presentation'),
     input: (el) => {
       const type = el.getAttribute('type') || 'text';
@@ -603,6 +605,18 @@
         node.required = true;
       }
 
+      // Frame marker: the frame ID to give with `frameId` (or to select with
+      // the frame command) to run commands inside this iframe.
+      if (role === 'iframe') {
+        const frameId = getFrameIdOf(element);
+        if (frameId !== null) {
+          node.frameId = frameId;
+        }
+        if (!node.name && element.getAttribute('name')) {
+          node.name = element.getAttribute('name');
+        }
+      }
+
       if (children.length) {
         node.children = children;
       }
@@ -811,6 +825,9 @@
     if (node.placeholder) {
       attrs.push(`placeholder="${node.placeholder}"`);
     }
+    if (node.frameId !== undefined) {
+      attrs.push(`frameId=${node.frameId}`);
+    }
     if (node.href) {
       attrs.push(`href="${node.href}"`);
     }
@@ -968,6 +985,11 @@
       } else {
         result.delta = null;
       }
+    }
+
+    const frameId = getFrameIdOf(window);
+    if (frameId !== null) {
+      result.frameId = frameId;
     }
 
     return result;
@@ -2517,6 +2539,21 @@
       throw createError('ELEMENT_NOT_FOUND', `Element not found: ${selector}`);
     }
     return element;
+  }
+
+  /**
+   * Get the frame ID of a window or of a frame element (iframe, frame). Works
+   * for cross-origin frames.
+   * @param {Window|Element} target
+   * @returns {number|null}
+   */
+  function getFrameIdOf(target) {
+    try {
+      const frameId = browser.runtime.getFrameId(target);
+      return typeof frameId === 'number' && frameId >= 0 ? frameId : null;
+    } catch {
+      return null;
+    }
   }
 
   /**

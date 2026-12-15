@@ -102,6 +102,20 @@ const pendingContainers = new Map();
 /** Queue for the updates of the stored temporary container list */
 let temporaryContainersQueue = Promise.resolve();
 
+// ============================================================================
+// Frame State
+// ============================================================================
+
+/** ID of the main (top-level) frame of a tab */
+const MAIN_FRAME_ID = 0;
+
+/**
+ * Frame selected for content script commands, by tab ID. Tabs without an
+ * entry use the main frame.
+ * @type {Map<number, number>}
+ */
+const selectedFrames = new Map();
+
 /**
  * Connect to native messaging host
  */
@@ -191,6 +205,10 @@ async function executeCommand(method, params, sessionId) {
 
     // Containers
     getContainers,
+
+    // Frames
+    getFrames,
+    selectFrame,
 
     // Snapshot
     snapshot,
@@ -423,6 +441,56 @@ async function getContainers() {
       temporary: temporary.has(identity.cookieStoreId),
     })),
   ];
+}
+
+// ============================================================================
+// Frame Commands
+// ============================================================================
+
+/**
+ * List the frames of the target tab (main frame and iframes, including
+ * cross-origin iframes).
+ */
+async function getFrames(target = {}) {
+  const tab = await getTargetTab(target);
+  const frames = (await browser.webNavigation.getAllFrames({ tabId: tab.id })) || [];
+  const selectedFrameId = getSelectedFrameId(tab.id);
+
+  return {
+    tabId: tab.id,
+    selectedFrameId,
+    frames: frames
+      .map((frame) => ({
+        frameId: frame.frameId,
+        parentFrameId: frame.parentFrameId,
+        url: frame.url,
+        selected: frame.frameId === selectedFrameId,
+      }))
+      .sort((a, b) => a.frameId - b.frameId),
+  };
+}
+
+/**
+ * Select the frame that content script commands use in the target tab.
+ * Frame 0 is the main frame. The selection is reset when the main frame
+ * navigates.
+ */
+async function selectFrame({ frameId = MAIN_FRAME_ID, ...target } = {}) {
+  const tab = await getTargetTab(target);
+  const id = validateFrameId(frameId);
+
+  if (id === MAIN_FRAME_ID) {
+    selectedFrames.delete(tab.id);
+    return { success: true, tabId: tab.id, frameId: id };
+  }
+
+  const frame = await getFrame(tab.id, id);
+  if (!frame) {
+    throw createError('FRAME_NOT_FOUND', `Frame not found: ${id} in tab ${tab.id}`);
+  }
+
+  selectedFrames.set(tab.id, id);
+  return { success: true, tabId: tab.id, frameId: id, url: frame.url };
 }
 
 // ============================================================================
@@ -1314,6 +1382,41 @@ async function removeAllTemporaryContainers() {
 }
 
 /**
+ * Check a frame ID sent with a command
+ * @param {unknown} frameId
+ * @returns {number}
+ */
+function validateFrameId(frameId) {
+  if (!Number.isInteger(frameId) || frameId < 0) {
+    throw createError('INVALID_FRAME_ID', `Invalid frame ID: ${frameId}`);
+  }
+  return frameId;
+}
+
+/**
+ * Get the selected frame of a tab (default: the main frame)
+ * @param {number} tabId
+ * @returns {number}
+ */
+function getSelectedFrameId(tabId) {
+  return selectedFrames.has(tabId) ? selectedFrames.get(tabId) : MAIN_FRAME_ID;
+}
+
+/**
+ * Get a frame of a tab, or null when it does not exist
+ * @param {number} tabId
+ * @param {number} frameId
+ * @returns {Promise<object | null>}
+ */
+async function getFrame(tabId, frameId) {
+  try {
+    return (await browser.webNavigation.getFrame({ tabId, frameId })) || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Get a tab by its ID
  * @param {number} tabId
  * @returns {Promise<browser.tabs.Tab>}
@@ -1770,6 +1873,7 @@ async function findAgentGroup(session, windowId) {
 }
 
 /**
+/**
  * Next ref number of each tab. Ref numbers continue from one page load to
  * the next, so that the content script can detect refs of a previous page
  * load (STALE_REF).
@@ -1780,29 +1884,42 @@ const nextRefNumbers = new Map();
 const PAGE_UNLOAD_ERRORS = /Message manager disconnected|went out of scope/i;
 
 /**
- * Execute a command in the content script of the target tab
+ * Execute a command in the content script of a frame of the target tab: the
+ * frame given with `frameId`, else the selected frame, else the main frame.
+ * The message always goes to one frame, because the content script runs in
+ * all frames.
  * @param {string} action
  * @param {object} params
- * @param {{ tabId?: number, tabMode?: string, container?: string, session?: string }} [target]
+ * @param {{ tabId?: number, tabMode?: string, container?: string, session?: string, frameId?: number }} [target]
  * @returns {Promise<any>}
  */
 async function executeInContentScript(action, params = {}, target = params) {
   const tab = await getTargetTab(target);
-  const { tabId, tabMode, container, session, ...actionParams } = params;
+  const frameId = target.frameId === undefined || target.frameId === null
+    ? getSelectedFrameId(tab.id)
+    : validateFrameId(target.frameId);
+  const { tabId, tabMode, container, session, frameId: _frameId, ...actionParams } = params;
   const message = { action, params: actionParams, refBase: nextRefNumbers.get(tab.id) || 1 };
+  const options = { frameId };
 
   let response;
   try {
-    response = await browser.tabs.sendMessage(tab.id, message);
+    response = await browser.tabs.sendMessage(tab.id, message, options);
   } catch (error) {
     if (PAGE_UNLOAD_ERRORS.test(error && error.message)) {
       // The action ran, but the page unloaded before the response: do not
       // run it again in the new page
       throw createError('PAGE_UNLOADED', `The page unloaded during "${action}": take a new snapshot`);
     }
+    if (frameId !== MAIN_FRAME_ID && !(await getFrame(tab.id, frameId))) {
+      if (selectedFrames.get(tab.id) === frameId) {
+        selectedFrames.delete(tab.id);
+      }
+      throw createError('FRAME_NOT_FOUND', `Frame not found: ${frameId} in tab ${tab.id}`);
+    }
     // Content script might not be loaded, try injecting it
-    await browser.tabs.executeScript(tab.id, { file: 'content.js' });
-    response = await browser.tabs.sendMessage(tab.id, message);
+    await browser.tabs.executeScript(tab.id, { file: 'content.js', frameId });
+    response = await browser.tabs.sendMessage(tab.id, message, options);
   }
 
   return unwrapContentResponse(response, tab.id);
@@ -1856,7 +1973,18 @@ browser.tabs.onRemoved.addListener((tabId) => {
       session.tabGone = true;
     }
   }
+  selectedFrames.delete(tabId);
 });
+
+// A new document in the main frame removes all its iframes, so the frame
+// selection of the tab goes back to the main frame.
+if (browser.webNavigation && browser.webNavigation.onCommitted) {
+  browser.webNavigation.onCommitted.addListener((details) => {
+    if (details.frameId === MAIN_FRAME_ID) {
+      selectedFrames.delete(details.tabId);
+    }
+  });
+}
 
 // Forget the agent window or group of a session when the user closes them, so
 // that the next agent tab of the session creates them again.
