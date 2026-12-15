@@ -78,7 +78,8 @@ async function main(): Promise<void> {
     error(formatError(err));
   } finally {
     disconnect();
-    process.exit(0);
+    // Commands can set process.exitCode (for example batch with failures)
+    process.exit();
   }
 }
 

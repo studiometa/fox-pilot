@@ -300,6 +300,23 @@ fox-pilot eval "document.title"
 fox-pilot eval "window.scrollY"
 ```
 
+#### Batch
+
+Run several commands in one round trip. The `batch` command reads JSON from a file, or from stdin when no file is given. Each command is a protocol method (the method names of the client library) with its params. The commands run in sequence.
+
+```bash
+fox-pilot batch commands.json
+fox-pilot batch commands.json --stop-on-error   # Skip the commands after the first failure
+
+echo '[
+  { "method": "navigate", "params": { "url": "https://example.com" } },
+  { "method": "waitForSelector", "params": { "selector": "h1" } },
+  { "method": "getText", "params": { "selector": "h1" } }
+]' | fox-pilot batch --json
+```
+
+The input can also be an object with options: `{ "commands": [...], "stopOnError": true, "tabId": 12 }`. The batch `tabId` applies to each command that does not set its own. The command exits with code 1 when a command fails. The whole batch must end within the request timeout (30 seconds).
+
 ### Options
 
 | Option | Description |

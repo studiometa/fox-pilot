@@ -57,6 +57,9 @@ import { consoleCommand, errors } from './console.ts';
 // JavaScript Evaluation
 import { evaluate } from './eval.ts';
 
+// Batch
+import { batch } from './batch.ts';
+
 // Installation
 import { install, uninstall } from './install.ts';
 
@@ -120,6 +123,9 @@ export const commands: Record<string, CommandHandler> = {
 
   // JavaScript Evaluation
   eval: evaluate,
+
+  // Batch
+  batch,
 
   // Installation
   install,

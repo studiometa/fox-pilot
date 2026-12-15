@@ -224,6 +224,19 @@ fox-pilot eval "return document.title"
 fox-pilot eval "localStorage.getItem('token')"
 ```
 
+### Batch (several commands in one call)
+
+```bash
+echo '[
+  {"method":"navigate","params":{"url":"https://example.com/login"}},
+  {"method":"fill","params":{"selector":"#email","text":"user@example.com"}},
+  {"method":"click","params":{"selector":"button[type=submit]"}},
+  {"method":"waitForText","params":{"text":"Welcome","timeout":10000}}
+]' | fox-pilot batch --stop-on-error --json
+```
+
+Method names are the client method names (`navigate`, `click`, `fill`, `getText`, `waitForSelector`, ...). Use a batch when you already know the selectors; snapshot first when you do not.
+
 ## Selectors
 
 ### Refs (Recommended)
