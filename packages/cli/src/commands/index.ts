@@ -51,6 +51,9 @@ import { container } from './container.ts';
 // Frames
 import { frame } from './frame.ts';
 
+// Console & Errors
+import { consoleCommand, errors } from './console.ts';
+
 // JavaScript Evaluation
 import { evaluate } from './eval.ts';
 
@@ -110,6 +113,10 @@ export const commands: Record<string, CommandHandler> = {
 
   // Frames
   frame,
+
+  // Console & Errors
+  console: consoleCommand,
+  errors,
 
   // JavaScript Evaluation
   eval: evaluate,
