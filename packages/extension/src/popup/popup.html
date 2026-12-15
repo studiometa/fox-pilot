@@ -100,6 +100,37 @@
     button:active {
       background: #00b3cc;
     }
+
+    .setting {
+      margin-top: 16px;
+      padding: 12px;
+      background: #2b2a33;
+      border-radius: 8px;
+    }
+
+    .setting label {
+      display: block;
+      font-size: 13px;
+      font-weight: 500;
+      margin-bottom: 8px;
+    }
+
+    .setting select {
+      width: 100%;
+      padding: 6px 8px;
+      border: 1px solid #52525e;
+      border-radius: 6px;
+      background: #1c1b22;
+      color: #fbfbfe;
+      font-size: 13px;
+    }
+
+    .setting .hint {
+      margin-top: 8px;
+      font-size: 12px;
+      color: #9c9ca1;
+      line-height: 1.5;
+    }
   </style>
 </head>
 <body>
@@ -116,6 +147,15 @@
   <div class="info">
     <p>WebSocket server listening on:</p>
     <p><code>ws://localhost:9222</code></p>
+  </div>
+
+  <div class="setting">
+    <label for="tabModeSelect">Agent tab mode</label>
+    <select id="tabModeSelect">
+      <option value="window">Separate window</option>
+      <option value="group">Background tab in a "Fox Pilot" group</option>
+    </select>
+    <p class="hint" id="tabModeHint"></p>
   </div>
 
   <div class="actions">
