@@ -6,7 +6,7 @@ import { join } from 'node:path';
 // Set test token before importing the client
 process.env.FOX_PILOT_TOKEN = 'test-token';
 
-import { FoxPilotClient } from './index';
+import { FoxPilotClient, getRequestTimeout, serializeUrlPattern } from './index';
 
 // Mock WebSocket
 class MockWebSocket {
@@ -748,6 +748,136 @@ describe('FoxPilotClient', () => {
       });
 
       expect(handler).toHaveBeenCalledWith({ url: 'https://example.com' });
+    });
+  });
+
+  describe('waits', () => {
+    async function connect() {
+      const client = new FoxPilotClient();
+      const connectPromise = client.connect();
+
+      await vi.waitFor(() => expect(mockWsInstance).not.toBeNull());
+
+      setTimeout(() => {
+        const authMessage = JSON.parse(mockWsInstance!.sentMessages[0]!);
+        mockWsInstance!.receiveMessage({
+          id: authMessage.id,
+          success: true,
+          result: { authenticated: true },
+        });
+      }, 10);
+
+      await connectPromise;
+      return client;
+    }
+
+    async function lastSent(promise: Promise<unknown>, result: unknown = { success: true }) {
+      await vi.waitFor(() => expect(mockWsInstance!.sentMessages.length).toBeGreaterThan(1));
+      const sent = JSON.parse(mockWsInstance!.sentMessages.at(-1)!);
+      mockWsInstance!.receiveMessage({ id: sent.id, success: true, result });
+      await promise;
+      return sent;
+    }
+
+    it('navigate() should send waitUntil and timeout', async () => {
+      const client = await connect();
+      const result = { success: true, tabId: 3, url: 'https://example.com/', title: 'Example' };
+      const promise = client.navigate('https://example.com', { waitUntil: 'domcontentloaded', timeout: 10000 });
+      const sent = await lastSent(promise, result);
+
+      expect(sent.params).toEqual({ url: 'https://example.com', waitUntil: 'domcontentloaded', timeout: 10000 });
+      expect(await promise).toEqual(result);
+    });
+
+    it('back(), forward() and reload() should send waitUntil', async () => {
+      const client = await connect();
+      for (const method of ['back', 'forward', 'reload'] as const) {
+        const sent = await lastSent(client[method]({ waitUntil: 'commit' }));
+        expect(sent).toMatchObject({ method, params: { waitUntil: 'commit' } });
+      }
+    });
+
+    it('waitForSelector() should send the state', async () => {
+      const client = await connect();
+      const sent = await lastSent(client.waitForSelector('.spinner', 5000, { state: 'hidden' }));
+
+      expect(sent).toMatchObject({
+        method: 'waitForSelector',
+        params: { selector: '.spinner', timeout: 5000, state: 'hidden' },
+      });
+    });
+
+    it('waitForUrl() should send a glob or a RegExp as a string', async () => {
+      const client = await connect();
+
+      let sent = await lastSent(client.waitForUrl('**/dashboard', { timeout: 5000 }));
+      expect(sent).toMatchObject({ method: 'waitForUrl', params: { url: '**/dashboard', timeout: 5000 } });
+
+      sent = await lastSent(client.waitForUrl(/\/items\/\d+/i));
+      expect(sent.params.url).toBe('/\\/items\\/\\d+/i');
+    });
+
+    it('waitForLoadState() should send the state', async () => {
+      const client = await connect();
+      const sent = await lastSent(client.waitForLoadState('networkidle'));
+
+      expect(sent).toMatchObject({ method: 'waitForLoadState', params: { state: 'networkidle' } });
+    });
+
+    it('waitForLoadState() should wait for "load" by default', async () => {
+      const client = await connect();
+      const sent = await lastSent(client.waitForLoadState());
+
+      expect(sent.params.state).toBe('load');
+    });
+
+    it('waitForFunction() should send the code and return the value', async () => {
+      const client = await connect();
+      const promise = client.waitForFunction<number>('window.items.length', { polling: 200 });
+      const sent = await lastSent(promise, { success: true, value: 3 });
+
+      expect(sent).toMatchObject({ method: 'waitForFunction', params: { code: 'window.items.length', polling: 200 } });
+      expect((await promise).value).toBe(3);
+    });
+
+    it('should wait longer than the timeout of the command', async () => {
+      vi.useFakeTimers();
+      try {
+        const client = new FoxPilotClient();
+        (client as unknown as { ws: unknown }).ws = { send: vi.fn() };
+
+        const promise = client.waitForFunction('false', { timeout: 60000 });
+        const state = { error: undefined as unknown };
+        promise.catch((error) => (state.error = error));
+
+        await vi.advanceTimersByTimeAsync(60000);
+        expect(state.error).toBeUndefined();
+
+        await vi.advanceTimersByTimeAsync(10000);
+        expect(state.error).toBeInstanceOf(Error);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
+  describe('getRequestTimeout', () => {
+    it('should use 30 s and a margin by default', () => {
+      expect(getRequestTimeout()).toBe(36000);
+      expect(getRequestTimeout({ selector: '#a' })).toBe(36000);
+    });
+
+    it('should use the timeout or the duration of the command', () => {
+      expect(getRequestTimeout({ timeout: 60000 })).toBe(66000);
+      expect(getRequestTimeout({ ms: 45000 })).toBe(51000);
+      expect(getRequestTimeout({ timeout: 2000 })).toBe(36000);
+    });
+  });
+
+  describe('serializeUrlPattern', () => {
+    it('should keep strings and convert RegExps', () => {
+      expect(serializeUrlPattern('**/login')).toBe('**/login');
+      expect(serializeUrlPattern(/login$/i)).toBe('/login$/i');
     });
   });
 });
