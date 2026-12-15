@@ -71,6 +71,37 @@ const sessions = new Map();
 const windowFocusOrder = new Map();
 let windowFocusCount = 0;
 
+// ============================================================================
+// Container State
+// ============================================================================
+
+/**
+ * Container option of a command (`container` param):
+ * - "default": no container, the tab shares the user's cookies and logins.
+ * - "temporary": a new container for the session. It is removed when the
+ *   session is forgotten (released with `forget`, for example an anonymous
+ *   session whose client disconnects), when the native host disconnects and
+ *   at startup. A named session keeps it between its connections.
+ * - any other string: the container with this name (created when missing),
+ *   or a cookie store ID ("firefox-container-1").
+ */
+const CONTAINER_DEFAULT = 'default';
+const CONTAINER_TEMPORARY = 'temporary';
+const DEFAULT_COOKIE_STORE_ID = 'firefox-default';
+const CONTAINER_COOKIE_STORE_PREFIX = 'firefox-container-';
+const CONTAINER_COLOR = 'orange';
+const CONTAINER_ICON = 'fingerprint';
+const TEMPORARY_CONTAINER_NAME = 'Fox Pilot Temporary';
+const TEMPORARY_CONTAINER_COLOR = 'purple';
+const TEMPORARY_CONTAINERS_STORAGE_KEY = 'temporaryContainers';
+
+/** Temporary container of each session: session ID -> Promise<cookieStoreId> */
+const temporaryContainers = new Map();
+/** Pending creation of named containers: name -> Promise<cookieStoreId> */
+const pendingContainers = new Map();
+/** Queue for the updates of the stored temporary container list */
+let temporaryContainersQueue = Promise.resolve();
+
 /**
  * Connect to native messaging host
  */
@@ -89,6 +120,9 @@ function connectToNativeHost() {
       isConnected = false;
       nativePort = null;
       releaseAllSessions();
+
+      // The native host ended, so all its sessions ended too
+      removeAllTemporaryContainers();
 
       // Attempt reconnection after delay
       setTimeout(connectToNativeHost, 5000);
@@ -154,6 +188,9 @@ async function executeCommand(method, params, sessionId) {
     closeTab,
     getConfig,
     releaseSession,
+
+    // Containers
+    getContainers,
 
     // Snapshot
     snapshot,
@@ -274,6 +311,7 @@ async function getTabs({ session } = {}) {
     title: tab.title,
     active: tab.active,
     windowId: tab.windowId,
+    cookieStoreId: tab.cookieStoreId,
     agent: tab.id === current.tabId,
     locked: isTabLocked(tab.id, current),
   }));
@@ -293,9 +331,10 @@ async function switchTab({ tabId, session }) {
  * Open a new tab for the agent (according to the tab mode) and make it the
  * agent tab. The tab never becomes the active tab of the user's window.
  */
-async function newTab({ url, tabMode, session } = {}) {
+async function newTab({ url, tabMode, container, session } = {}) {
   const mode = await resolveTabMode(tabMode);
-  const tab = await createAgentTab(getSession(session), mode, url);
+  const cookieStoreId = await resolveCookieStoreId(container, session);
+  const tab = await createAgentTab(getSession(session), mode, url, cookieStoreId);
   return { tabId: tab.id };
 }
 
@@ -338,18 +377,52 @@ async function getConfig({ tabMode, session } = {}) {
 
 /**
  * Release the session of the client. Its tab stays open and is no longer
- * locked. With `forget`, the session also forgets its tab; else the session
- * gets its tab back on its next command (when no other session took it).
+ * locked. With `forget`, the session also forgets its tab, and its temporary
+ * container is removed with its tabs; else the session gets its tab and its
+ * temporary container back on its next command (when no other session took
+ * the tab).
  * A forgotten anonymous session closes its agent window.
  */
 async function releaseSession({ forget = false, session } = {}) {
   const current = getSession(session);
   if (forget) {
     forgetSession(current);
+    await removeSessionContainer(current.id);
   } else {
     current.active = false;
   }
   return { success: true };
+}
+
+// ============================================================================
+// Container Commands
+// ============================================================================
+
+/**
+ * List the containers. The first item is the default cookie store (no
+ * container).
+ */
+async function getContainers() {
+  const temporary = new Set(await getStoredTemporaryContainers());
+  const api = browser.contextualIdentities;
+  const identities = api ? await api.query({}).catch(() => []) : [];
+
+  return [
+    {
+      cookieStoreId: DEFAULT_COOKIE_STORE_ID,
+      name: CONTAINER_DEFAULT,
+      color: null,
+      icon: null,
+      temporary: false,
+    },
+    ...identities.map((identity) => ({
+      cookieStoreId: identity.cookieStoreId,
+      name: identity.name,
+      color: identity.color,
+      icon: identity.icon,
+      temporary: temporary.has(identity.cookieStoreId),
+    })),
+  ];
 }
 
 // ============================================================================
@@ -1010,6 +1083,236 @@ async function resolveTabMode(mode) {
   return mode;
 }
 
+// ============================================================================
+// Containers
+// ============================================================================
+
+/**
+ * Get the contextual identities API, or fail when containers are not
+ * available.
+ */
+function getContextualIdentities() {
+  const api = browser.contextualIdentities;
+  if (!api) {
+    throw createError(
+      'CONTAINERS_UNAVAILABLE',
+      'Containers are not available in this browser'
+    );
+  }
+  return api;
+}
+
+/**
+ * Get the cookie store ID for the container option of a command. Create the
+ * container when necessary.
+ * @param {string} [container]
+ * @param {string} [sessionId]
+ * @returns {Promise<string | undefined>} undefined when no container is asked
+ */
+async function resolveCookieStoreId(container, sessionId) {
+  if (container === undefined || container === null) {
+    return;
+  }
+  if (typeof container !== 'string' || container.trim() === '') {
+    throw createError('INVALID_CONTAINER', `Invalid container: ${String(container)}`);
+  }
+
+  const name = container.trim();
+  if (name === CONTAINER_DEFAULT || name === DEFAULT_COOKIE_STORE_ID) {
+    return DEFAULT_COOKIE_STORE_ID;
+  }
+  if (name === CONTAINER_TEMPORARY) {
+    return getTemporaryContainer(sessionId);
+  }
+  if (name.startsWith(CONTAINER_COOKIE_STORE_PREFIX)) {
+    return getContainerById(name);
+  }
+  return getNamedContainer(name);
+}
+
+/**
+ * Get a container by its cookie store ID
+ * @param {string} cookieStoreId
+ * @returns {Promise<string>}
+ */
+async function getContainerById(cookieStoreId) {
+  const api = getContextualIdentities();
+  try {
+    const identity = await api.get(cookieStoreId);
+    return identity.cookieStoreId;
+  } catch {
+    throw createError('CONTAINER_NOT_FOUND', `Container not found: ${cookieStoreId}`);
+  }
+}
+
+/**
+ * Get the container with a name. Create it when it does not exist.
+ * @param {string} name
+ * @returns {Promise<string>}
+ */
+function getNamedContainer(name) {
+  const pending = pendingContainers.get(name);
+  if (pending) {
+    return pending;
+  }
+
+  const promise = (async () => {
+    const api = getContextualIdentities();
+    const [existing] = await api.query({ name });
+    if (existing) {
+      return existing.cookieStoreId;
+    }
+    const identity = await api.create({ name, color: CONTAINER_COLOR, icon: CONTAINER_ICON });
+    return identity.cookieStoreId;
+  })();
+
+  pendingContainers.set(name, promise);
+  const forget = () => pendingContainers.delete(name);
+  promise.then(forget, forget);
+  return promise;
+}
+
+/**
+ * Get the temporary container of a session. Create it on first use.
+ * @param {string} [sessionId]
+ * @returns {Promise<string>}
+ */
+function getTemporaryContainer(sessionId) {
+  const key = sessionId || DEFAULT_SESSION;
+  const existing = temporaryContainers.get(key);
+  if (existing) {
+    return existing;
+  }
+
+  const promise = (async () => {
+    const api = getContextualIdentities();
+    const label = key.startsWith(ANONYMOUS_SESSION_PREFIX)
+      ? key.slice(ANONYMOUS_SESSION_PREFIX.length, ANONYMOUS_SESSION_PREFIX.length + 8)
+      : key;
+    const identity = await api.create({
+      name: `${TEMPORARY_CONTAINER_NAME} ${label}`,
+      color: TEMPORARY_CONTAINER_COLOR,
+      icon: CONTAINER_ICON,
+    });
+    await updateStoredTemporaryContainers((list) => [...list, identity.cookieStoreId]);
+    return identity.cookieStoreId;
+  })();
+
+  temporaryContainers.set(key, promise);
+  promise.catch(() => {
+    if (temporaryContainers.get(key) === promise) {
+      temporaryContainers.delete(key);
+    }
+  });
+  return promise;
+}
+
+/**
+ * Get the cookie store IDs of the temporary containers that still exist
+ * @returns {Promise<string[]>}
+ */
+async function getStoredTemporaryContainers() {
+  try {
+    const stored = await browser.storage.local.get(TEMPORARY_CONTAINERS_STORAGE_KEY);
+    const list = stored[TEMPORARY_CONTAINERS_STORAGE_KEY];
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Update the stored list of temporary containers. The list is kept in the
+ * storage, so that containers left by a crash are removed at startup.
+ * @param {(list: string[]) => string[]} update
+ * @returns {Promise<void>}
+ */
+function updateStoredTemporaryContainers(update) {
+  temporaryContainersQueue = temporaryContainersQueue.then(async () => {
+    try {
+      const list = await getStoredTemporaryContainers();
+      await browser.storage.local.set({ [TEMPORARY_CONTAINERS_STORAGE_KEY]: update(list) });
+    } catch (error) {
+      console.warn('[Fox Pilot] Failed to store the temporary containers:', error);
+    }
+  });
+  return temporaryContainersQueue;
+}
+
+/**
+ * Remove the temporary container of a session, with its tabs
+ * @param {string} sessionId
+ * @returns {Promise<string | null>} cookie store ID of the removed container
+ */
+async function removeSessionContainer(sessionId) {
+  const pending = temporaryContainers.get(sessionId);
+  if (!pending) {
+    return null;
+  }
+
+  temporaryContainers.delete(sessionId);
+  const cookieStoreId = await pending.catch(() => null);
+  if (cookieStoreId) {
+    await removeTemporaryContainer(cookieStoreId);
+  }
+  return cookieStoreId;
+}
+
+/**
+ * Close the tabs of a temporary container and remove it. The sessions whose
+ * agent tab is in the container lose their tab on purpose: their next command
+ * opens a new tab instead of failing with TAB_GONE.
+ * @param {string} cookieStoreId
+ * @returns {Promise<void>}
+ */
+async function removeTemporaryContainer(cookieStoreId) {
+  const api = browser.contextualIdentities;
+  if (api) {
+    try {
+      const tabs = await browser.tabs.query({ cookieStoreId });
+      const tabIds = new Set(tabs.map((tab) => tab.id));
+      for (const session of sessions.values()) {
+        if (tabIds.has(session.tabId)) {
+          session.tabId = null;
+          session.tabGone = false;
+        }
+      }
+      if (tabs.length > 0) {
+        await browser.tabs.remove(tabs.map((tab) => tab.id));
+      }
+    } catch (error) {
+      console.warn('[Fox Pilot] Failed to close the tabs of a temporary container:', error);
+    }
+
+    try {
+      await api.remove(cookieStoreId);
+    } catch {
+      // The container does not exist anymore
+    }
+  }
+
+  await updateStoredTemporaryContainers((list) => list.filter((id) => id !== cookieStoreId));
+}
+
+/**
+ * Remove all temporary containers: the ones of the current sessions and the
+ * ones left by an earlier run.
+ * @returns {Promise<void>}
+ */
+async function removeAllTemporaryContainers() {
+  const pending = [...temporaryContainers.values()];
+  temporaryContainers.clear();
+
+  const ids = new Set(await getStoredTemporaryContainers());
+  for (const id of await Promise.all(pending.map((promise) => promise.catch(() => null)))) {
+    if (id) {
+      ids.add(id);
+    }
+  }
+
+  await Promise.all([...ids].map((id) => removeTemporaryContainer(id)));
+}
+
 /**
  * Get a tab by its ID
  * @param {number} tabId
@@ -1157,31 +1460,45 @@ function releaseAllSessions() {
  *   the session tab was closed, instead of failing with TAB_GONE
  * @returns {Promise<browser.tabs.Tab>}
  */
-async function getTargetTab({ tabId, tabMode, session } = {}, { recreate = false } = {}) {
+async function getTargetTab({ tabId, tabMode, container, session } = {}, { recreate = false } = {}) {
   const current = getSession(session);
   if (tabId !== undefined && tabId !== null) {
     const tab = await getTabById(tabId);
     assertTabNotLocked(tab.id, current);
     return tab;
   }
-  return getAgentTab(current, tabMode, recreate);
+  return getAgentTab(current, tabMode, recreate, container);
 }
 
 /**
- * Get the agent tab of a session. Create it when the session has no tab yet.
+ * Get the agent tab of a session. Create it when the session has no tab yet,
+ * or when its tab is not in the container that the command asks for.
  * @param {Session} session
  * @param {string} [tabMode]
  * @param {boolean} [recreate] - Create a new tab when the tab was closed
+ * @param {string} [container]
  * @returns {Promise<browser.tabs.Tab>}
  */
-async function getAgentTab(session, tabMode, recreate = false) {
+async function getAgentTab(session, tabMode, recreate = false, container) {
+  if (session.tabPromise) {
+    return session.tabPromise;
+  }
+
+  const cookieStoreId =
+    container === undefined || container === null
+      ? undefined
+      : await resolveCookieStoreId(container, session.id);
+
   if (session.tabPromise) {
     return session.tabPromise;
   }
 
   if (session.tabId !== null) {
     try {
-      return await browser.tabs.get(session.tabId);
+      const tab = await browser.tabs.get(session.tabId);
+      if (cookieStoreId === undefined || tab.cookieStoreId === cookieStoreId) {
+        return tab;
+      }
     } catch {
       session.tabId = null;
       session.tabGone = true;
@@ -1197,7 +1514,7 @@ async function getAgentTab(session, tabMode, recreate = false) {
 
   session.tabPromise = (async () => {
     const mode = await resolveTabMode(tabMode);
-    return createAgentTab(session, mode);
+    return createAgentTab(session, mode, undefined, cookieStoreId);
   })();
 
   try {
@@ -1213,14 +1530,15 @@ async function getAgentTab(session, tabMode, recreate = false) {
  * @param {Session} session
  * @param {'window' | 'group'} mode
  * @param {string} [url]
+ * @param {string} [cookieStoreId] container of the tab
  * @returns {Promise<browser.tabs.Tab>}
  */
-async function createAgentTab(session, mode, url) {
+async function createAgentTab(session, mode, url, cookieStoreId) {
   const tabUrl = url || 'about:blank';
   const tab =
     mode === 'group'
-      ? await createTabInAgentGroup(session, tabUrl)
-      : await createTabInAgentWindow(session, tabUrl);
+      ? await createTabInAgentGroup(session, tabUrl, cookieStoreId)
+      : await createTabInAgentWindow(session, tabUrl, cookieStoreId);
   session.tabId = tab.id;
   session.tabGone = false;
   return tab;
@@ -1231,22 +1549,25 @@ async function createAgentTab(session, mode, url) {
  * window (unfocused) when it does not exist.
  * @param {Session} session
  * @param {string} url
+ * @param {string} [cookieStoreId]
  * @returns {Promise<browser.tabs.Tab>}
  */
-async function createTabInAgentWindow(session, url) {
+async function createTabInAgentWindow(session, url, cookieStoreId) {
   if (session.windowId !== null) {
     try {
       await browser.windows.get(session.windowId);
       // The agent window is not focused, so the active tab of this window
       // is not visible to the user. An active tab keeps normal rendering and
       // timers, which helps page scripts and screenshots.
-      return await browser.tabs.create({ windowId: session.windowId, url, active: true });
+      return await browser.tabs.create(
+        withCookieStoreId({ windowId: session.windowId, url, active: true }, cookieStoreId)
+      );
     } catch {
       session.windowId = null;
     }
   }
 
-  const agentWindow = await createUnfocusedWindow(url);
+  const agentWindow = await createUnfocusedWindow(url, cookieStoreId);
   session.windowId = agentWindow.id;
   await setAgentWindowTitle(session);
 
@@ -1277,17 +1598,18 @@ async function setAgentWindowTitle(session) {
  * Create a window without focus. If the browser refuses `focused: false`,
  * create the window and give the focus back to the previous window.
  * @param {string} url
+ * @param {string} [cookieStoreId]
  * @returns {Promise<browser.windows.Window>}
  */
-async function createUnfocusedWindow(url) {
+async function createUnfocusedWindow(url, cookieStoreId) {
   const previous = await browser.windows.getLastFocused().catch(() => null);
 
   let agentWindow;
   try {
-    agentWindow = await browser.windows.create({ url, focused: false });
+    agentWindow = await browser.windows.create(withCookieStoreId({ url, focused: false }, cookieStoreId));
   } catch (error) {
     console.warn('[Fox Pilot] Cannot create an unfocused window:', error);
-    agentWindow = await browser.windows.create({ url });
+    agentWindow = await browser.windows.create(withCookieStoreId({ url }, cookieStoreId));
   }
 
   // Some systems (macOS) can focus the new window anyway: give the focus back
@@ -1345,17 +1667,20 @@ async function findUserWindow() {
  * in the "Fox Pilot · <session>" tab group of the session.
  * @param {Session} session
  * @param {string} url
+ * @param {string} [cookieStoreId]
  * @returns {Promise<browser.tabs.Tab>}
  */
-async function createTabInAgentGroup(session, url) {
+async function createTabInAgentGroup(session, url, cookieStoreId) {
   const userWindow = await findUserWindow();
 
   let tab;
   if (userWindow) {
-    tab = await browser.tabs.create({ url, active: false, windowId: userWindow.id });
+    tab = await browser.tabs.create(
+      withCookieStoreId({ url, active: false, windowId: userWindow.id }, cookieStoreId),
+    );
   } else {
     // No window of the user: open the tab in a new window, without focus
-    const newWindow = await createUnfocusedWindow(url);
+    const newWindow = await createUnfocusedWindow(url, cookieStoreId);
     tab =
       (newWindow.tabs && newWindow.tabs[0]) ||
       (await browser.tabs.query({ windowId: newWindow.id }))[0];
@@ -1363,6 +1688,16 @@ async function createTabInAgentGroup(session, url) {
 
   await addTabToAgentGroup(session, tab);
   return tab;
+}
+
+/**
+ * Add the container to the properties of a new tab or window
+ * @param {object} properties
+ * @param {string} [cookieStoreId]
+ * @returns {object}
+ */
+function withCookieStoreId(properties, cookieStoreId) {
+  return cookieStoreId === undefined ? properties : { ...properties, cookieStoreId };
 }
 
 /**
@@ -1448,12 +1783,12 @@ const PAGE_UNLOAD_ERRORS = /Message manager disconnected|went out of scope/i;
  * Execute a command in the content script of the target tab
  * @param {string} action
  * @param {object} params
- * @param {{ tabId?: number, tabMode?: string }} [target]
+ * @param {{ tabId?: number, tabMode?: string, container?: string, session?: string }} [target]
  * @returns {Promise<any>}
  */
 async function executeInContentScript(action, params = {}, target = params) {
   const tab = await getTargetTab(target);
-  const { tabId, tabMode, session, ...actionParams } = params;
+  const { tabId, tabMode, container, session, ...actionParams } = params;
   const message = { action, params: actionParams, refBase: nextRefNumbers.get(tab.id) || 1 };
 
   let response;
@@ -1504,6 +1839,10 @@ function unwrapContentResponse(response, tabId) {
 // ============================================================================
 // Initialization
 // ============================================================================
+
+// Remove the temporary containers left by an earlier run: their sessions
+// ended with it.
+removeAllTemporaryContainers();
 
 // Connect to native host on startup
 connectToNativeHost();
@@ -1561,6 +1900,25 @@ if (browser.webNavigation) {
       browser.webNavigation[event].addListener((details) => handleNavigationEvent(type, details));
     }
   }
+}
+
+// Forget a temporary container when the user removes it
+if (browser.contextualIdentities && browser.contextualIdentities.onRemoved) {
+  browser.contextualIdentities.onRemoved.addListener(({ contextualIdentity }) => {
+    const removedId = contextualIdentity && contextualIdentity.cookieStoreId;
+    for (const [key, promise] of temporaryContainers) {
+      promise
+        .then((id) => {
+          if (id === removedId && temporaryContainers.get(key) === promise) {
+            temporaryContainers.delete(key);
+          }
+        })
+        .catch(() => {});
+    }
+    if (removedId) {
+      updateStoredTemporaryContainers((list) => list.filter((id) => id !== removedId));
+    }
+  });
 }
 
 if (browser.tabGroups && browser.tabGroups.onRemoved) {
