@@ -720,6 +720,81 @@ describe('FoxPilotClient', () => {
     });
   });
 
+  describe('containers', () => {
+    async function connect(options: ConstructorParameters<typeof FoxPilotClient>[0] = {}) {
+      const client = new FoxPilotClient(options);
+      const connectPromise = client.connect();
+      await vi.waitFor(() => expect(mockWsInstance?.sentMessages.length).toBe(1));
+      const auth = JSON.parse(mockWsInstance!.sentMessages[0]!);
+      mockWsInstance!.receiveMessage({ id: auth.id, success: true, result: { authenticated: true } });
+      await connectPromise;
+      return client;
+    }
+
+    async function lastSent(promise: Promise<unknown>, result: unknown = { success: true }) {
+      await vi.waitFor(() => expect(mockWsInstance!.sentMessages.length).toBeGreaterThan(1));
+      const sent = JSON.parse(mockWsInstance!.sentMessages.at(-1)!);
+      mockWsInstance!.receiveMessage({ id: sent.id, success: true, result });
+      await promise;
+      return sent;
+    }
+
+    it('should not send a container by default', async () => {
+      const client = await connect();
+      const sent = await lastSent(client.navigate('https://example.com'));
+      expect(sent.params).toEqual({ url: 'https://example.com' });
+    });
+
+    it('should send the session container with each command', async () => {
+      const client = await connect({ container: 'Fox Pilot' });
+      const sent = await lastSent(client.click('#button'));
+      expect(sent.params).toEqual({ selector: '#button', container: 'Fox Pilot' });
+    });
+
+    it('should send the container with newTab()', async () => {
+      const client = await connect({ container: 'temporary', tabMode: 'group' });
+      const sent = await lastSent(client.newTab('https://example.com'), { tabId: 3 });
+      expect(sent.params).toEqual({ url: 'https://example.com', tabMode: 'group', container: 'temporary' });
+    });
+
+    it('should not send the container with the auth command', async () => {
+      await connect({ container: 'default' });
+      const auth = JSON.parse(mockWsInstance!.sentMessages[0]!);
+      expect(auth.params).toEqual({ token: 'test-token' });
+    });
+
+    it('setContainer() should change the container of the session', async () => {
+      const client = await connect();
+      client.setContainer('default');
+      expect(client.getContainer()).toBe('default');
+      const sent = await lastSent(client.getUrl(), { url: 'https://example.com' });
+      expect(sent.params.container).toBe('default');
+
+      client.setContainer(undefined);
+      const next = await lastSent(client.getUrl(), { url: 'https://example.com' });
+      expect(next.params).toEqual({});
+    });
+
+    it('should reject an invalid container', () => {
+      expect(() => new FoxPilotClient({ container: '' })).toThrow('Invalid container');
+      const client = new FoxPilotClient();
+      expect(() => client.setContainer('  ')).toThrow('Invalid container');
+      expect(() => client.setContainer(42 as never)).toThrow('Invalid container');
+    });
+
+    it('getContainers() should send getContainers command', async () => {
+      const client = await connect();
+      const containers = [
+        { cookieStoreId: 'firefox-default', name: 'default', color: null, icon: null, temporary: false },
+        { cookieStoreId: 'firefox-container-1', name: 'Fox Pilot', color: 'orange', icon: 'fingerprint', temporary: false },
+      ];
+      const promise = client.getContainers();
+      const sent = await lastSent(promise, containers);
+      expect(sent.method).toBe('getContainers');
+      expect(await promise).toEqual(containers);
+    });
+  });
+
   describe('event handling', () => {
     it('on() should register event handlers', async () => {
       const client = new FoxPilotClient();
