@@ -262,7 +262,7 @@ describe('CLI commands', () => {
 
   describe('action report', () => {
     it('should print the success message and the observed changes', () => {
-      const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+      const log = vi.spyOn(console, 'log').mockImplementation(() => null);
       try {
         reportAction('Clicked @e4', { observed: { text: '+ dialog "Cart" [ref=@e12]' } });
         expect(log.mock.calls).toEqual([['✓ Clicked @e4'], ['+ dialog "Cart" [ref=@e12]']]);
@@ -272,7 +272,7 @@ describe('CLI commands', () => {
     });
 
     it('should print the result as JSON with --json and --observe', () => {
-      const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+      const log = vi.spyOn(console, 'log').mockImplementation(() => null);
       setOutputJson(true);
       try {
         const result = { success: true, observed: { text: '(no changes)' } };

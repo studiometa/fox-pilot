@@ -705,6 +705,8 @@
         const label =
           current.getAttribute('aria-label') ||
           (current.getAttribute('aria-labelledby') &&
+            // An id can hold characters that a CSS selector does not accept.
+            // oxlint-disable-next-line unicorn/prefer-query-selector
             document.getElementById(current.getAttribute('aria-labelledby'))?.textContent) ||
           findHeadingText(current);
         const text = (label || '').trim();
