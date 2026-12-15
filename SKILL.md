@@ -138,12 +138,18 @@ fox-pilot find placeholder "Search" fill "query"
 
 ### Tabs
 
+Commands run in an agent tab, not in the tab the user looks at. The first command opens it, and the user can browse at the same time. The agent never activates a tab in the user's window.
+
 ```bash
-fox-pilot tab                      # List tabs
-fox-pilot tab new [url]            # New tab
-fox-pilot tab 2                    # Switch to tab 2
-fox-pilot tab close                # Close current tab
+fox-pilot tab                      # List tabs (→ marks the agent tab)
+fox-pilot tab new [url]            # New agent tab
+fox-pilot tab 2                    # Make tab 2 the agent tab (not activated)
+fox-pilot tab close                # Close the agent tab
+fox-pilot open example.com --tab-mode group  # Agent tab in a "Fox Pilot" tab group
+fox-pilot get title --tab-id 42    # Run one command in another tab
 ```
+
+Tab modes (`--tab-mode`, default from the extension popup): `window` opens the agent tab in a separate unfocused window; `group` opens it as a background tab in a "Fox Pilot" tab group of the user's window.
 
 ### JavaScript Execution
 
@@ -223,6 +229,8 @@ fox-pilot snapshot -i
 | Option             | Description               |
 | ------------------ | ------------------------- |
 | `--json`           | JSON output (for parsing) |
+| `--tab-mode <mode>`| `window` or `group` (agent tab) |
+| `--tab-id <id>`    | Target this tab, not the agent tab |
 | `-f, --full`       | Full page screenshot      |
 | `-i, --interactive`| Interactive elements only |
 | `-c, --compact`    | Compact snapshot          |
