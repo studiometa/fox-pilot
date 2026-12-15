@@ -51,6 +51,7 @@ new FoxPilotClient(options?: ClientOptions)
 | `tabId` | `number` | Agent tab | Default tab for all commands |
 | `session` | `string` | `FOX_PILOT_SESSION` or anonymous | Session name (see [Sessions](#sessions)) |
 | `container` | `string` | None | Firefox container of the agent tabs for this session (see [Containers](#containers)) |
+| `frameId` | `number` | Selected frame | Default frame for commands that run in the page (see [Frames](#frames)) |
 
 The token is automatically read from:
 1. `FOX_PILOT_TOKEN` environment variable
@@ -171,7 +172,29 @@ await client.closeTab(tabId?: number): Promise<{ success: boolean }>
 - `newTab()` opens a tab for the agent (per tab mode, never active in your window) and makes it the agent tab.
 - `closeTab()` closes the agent tab when you give no `tabId`.
 
-All commands below accept an optional last argument `options?: TabTargetOptions` (`{ tabId?: number }`), or a `tabId` in their options object. It is left out of the signatures for clarity.
+### Frames
+
+```typescript
+await client.getFrames(options?: { tabId?: number }): Promise<FramesResult>
+await client.selectFrame(frameId: number, options?: { tabId?: number }): Promise<{ success: boolean; tabId: number; frameId: number; url?: string }>
+```
+
+The content script runs in all frames of the page, cross-origin iframes included.
+
+- `getFrames()` lists the frames of the tab: `{ tabId, selectedFrameId, frames: [{ frameId, parentFrameId, url, selected }] }`. The main frame has `frameId: 0`.
+- `selectFrame()` selects the frame for the next commands that run in the page, in this tab. `selectFrame(0)` selects the main frame. When the main frame loads a new page, the extension selects the main frame again.
+- To target a frame for one command, give `frameId` in the options (`{ frameId: 5 }`). It has priority over the selected frame.
+- `snapshot()` marks iframes with their frame ID (`- iframe "Payment" [ref=@e7] [frameId=5]`, and `frameId` in the tree), and returns the `frameId` of the frame of the snapshot.
+- Refs belong to the frame of their snapshot. Take a snapshot in a frame before you use its refs.
+
+```typescript
+const { text } = await client.snapshot({ interactive: true });
+// - iframe "Payment" [ref=@e7] [frameId=5]
+await client.snapshot({ interactive: true, frameId: 5 });
+await client.fill('@e2', '4242 4242 4242 4242', { frameId: 5 });
+```
+
+All commands below accept an optional last argument `options?: TabTargetOptions` (`{ tabId?: number; frameId?: number }`), or a `tabId` and `frameId` in their options object. It is left out of the signatures for clarity. Tab-level commands (navigation, `getUrl()`, `getTitle()`, visible screenshots) ignore `frameId`.
 
 ### DOM Interaction
 
@@ -215,6 +238,7 @@ interface SnapshotResult {
   text: string;      // Snapshot text, or the delta with `delta: true`
   refCount: number;  // Number of elements in the snapshot
   delta?: { added: string[]; removed: string[]; changed: string[] } | null;
+  frameId?: number;  // Frame of the snapshot
 }
 ```
 
@@ -353,6 +377,8 @@ Common error codes:
 - `INVALID_CONTAINER` - The container is not a non-empty string
 - `CONTAINER_NOT_FOUND` - No container with the given cookie store ID
 - `CONTAINERS_UNAVAILABLE` - The browser does not support containers
+- `FRAME_NOT_FOUND` - No frame with the given `frameId` in the tab
+- `INVALID_FRAME_ID` - The frame ID is not an integer of 0 or more
 - `CONNECTION_CLOSED` - WebSocket connection lost
 
 ## License
