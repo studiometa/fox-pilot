@@ -24,7 +24,9 @@ export function formatFrames(frames: Frame[]): string {
   const lines: string[] = [];
   const seen = new Set<number>();
   const visit = (item: Frame, depth: number): void => {
-    if (seen.has(item.frameId)) return;
+    if (seen.has(item.frameId)) {
+      return;
+    }
     seen.add(item.frameId);
     const marker = item.selected ? '→' : ' ';
     const label = item.frameId === 0 ? ' [main]' : '';
@@ -42,6 +44,8 @@ export function formatFrames(frames: Frame[]): string {
  * Parse a frame argument: a frame ID, or "main"/"top" for the main frame
  */
 export function parseFrameArg(value: string): number | null {
-  if (MAIN_FRAME_ALIASES.has(value)) {return 0;}
+  if (MAIN_FRAME_ALIASES.has(value)) {
+    return 0;
+  }
   return /^\d+$/.test(value) ? Number(value) : null;
 }
