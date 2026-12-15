@@ -15,8 +15,8 @@ export async function tab(args: string[]): Promise<void> {
       output(tabs);
     } else {
       tabs.forEach((t, i) => {
-        const marker = t.active ? '→' : ' ';
-        console.log(`${marker} [${i}] ${t.title} (${t.url})`);
+        const marker = t.agent ? '→' : ' ';
+        console.log(`${marker} [${i}] ${t.title} (${t.url}) id=${t.id}${t.agent ? ' [agent]' : ''}`);
       });
     }
     return;
@@ -26,7 +26,7 @@ export async function tab(args: string[]): Promise<void> {
     case 'new': {
       const url = args[1];
       const result = await client.newTab(url);
-      success(`Opened new tab${url ? `: ${url}` : ''}`);
+      success(`Opened new agent tab${url ? `: ${url}` : ''}`);
       output({ tabId: result.tabId });
       break;
     }
@@ -50,7 +50,7 @@ export async function tab(args: string[]): Promise<void> {
         error(`Tab not found at index: ${index}`);
       }
       await client.switchTab(targetTab.id);
-      success(`Switched to tab ${index}`);
+      success(`Agent now targets tab ${index}`);
     }
   }
 }

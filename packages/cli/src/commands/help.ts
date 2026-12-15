@@ -73,10 +73,10 @@ SEMANTIC LOCATORS:
     --exact                     Exact text match
 
 TABS:
-  tab                           List all tabs
-  tab new [url]                 Open new tab
-  tab close [id]                Close tab
-  tab <index>                   Switch to tab
+  tab                           List all tabs (→ marks the agent tab)
+  tab new [url]                 Open new agent tab (not activated)
+  tab close [id]                Close tab (default: agent tab)
+  tab <index>                   Make tab the agent tab (not activated)
 
 INSTALLATION:
   install                       Install native messaging host
@@ -89,6 +89,14 @@ OTHER:
 
 OPTIONS:
   --json                        Output as JSON
+  --tab-mode <window|group>     Where to open the agent tab (default: popup setting)
+                                  window: separate window without focus
+                                  group:  background tab in a "Fox Pilot" group
+  --tab-id <id>                 Run the command in this tab, not the agent tab
+
+AGENT TAB:
+  Commands run in a tab of their own, not in the tab you look at.
+  The first command opens it. If you close it, the next command opens a new one.
 
 SELECTORS:
   @e1, @e2, ...                 Refs from snapshot (recommended)
@@ -104,6 +112,7 @@ EXAMPLES:
   fox-pilot find role button click --name "Submit"
   fox-pilot wait --text "Success"
   fox-pilot screenshot /tmp/result.png
+  fox-pilot open example.com --tab-mode group
 `);
 }
 

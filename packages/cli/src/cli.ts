@@ -32,9 +32,9 @@ if (nodeVersion < MIN_NODE_VERSION) {
 // Imports
 // =============================================================================
 
-import { parseArgs } from './args.ts';
+import { parseArgs, parseGlobalOptions } from './args.ts';
 import { commands } from './commands/index.ts';
-import { disconnect } from './client.ts';
+import { configureClient, disconnect } from './client.ts';
 import { setOutputJson, error } from './output.ts';
 
 // =============================================================================
@@ -46,6 +46,12 @@ async function main(): Promise<void> {
   const { args, flags } = parseArgs(argv);
 
   setOutputJson(Boolean(flags.json));
+
+  try {
+    configureClient(parseGlobalOptions(flags));
+  } catch (err) {
+    error(err instanceof Error ? err.message : 'Invalid options');
+  }
 
   const command = args[0];
   const commandArgs = args.slice(1);

@@ -3,16 +3,25 @@
  */
 
 import { FoxPilotClient } from '@fox-pilot/client';
+import type { ClientOptions } from '@fox-pilot/client';
 import { error } from './output.ts';
 
 let client: FoxPilotClient | null = null;
+let clientOptions: ClientOptions = {};
+
+/**
+ * Set the options of the client (for example from --tab-mode and --tab-id)
+ */
+export function configureClient(options: ClientOptions): void {
+  clientOptions = { ...options };
+}
 
 export async function getClient(): Promise<FoxPilotClient> {
   if (client) {
     return client;
   }
 
-  client = new FoxPilotClient();
+  client = new FoxPilotClient(clientOptions);
 
   try {
     await client.connect();
