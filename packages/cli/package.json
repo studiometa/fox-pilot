@@ -1,6 +1,6 @@
 {
   "name": "@fox-pilot/cli",
-  "version": "0.3.3",
+  "version": "0.4.0",
   "description": "CLI for Fox Pilot browser automation",
   "type": "module",
   "bin": {
@@ -29,7 +29,7 @@
     "access": "public"
   },
   "dependencies": {
-    "@fox-pilot/client": "^0.3.0",
+    "@fox-pilot/client": "^0.4.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "zod": "^4.6.7"
   },

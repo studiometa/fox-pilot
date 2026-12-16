@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Fox Pilot",
-  "version": "0.3.3",
+  "version": "0.4.0",
   "description": "Remote browser control for coding agents",
   "author": "Titouan Mathis",
   "icons": {
@@ -21,7 +21,6 @@
     "webRequest",
     "webRequestBlocking",
     "notifications",
-
     "<all_urls>"
   ],
   "background": {
