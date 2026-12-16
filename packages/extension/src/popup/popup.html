@@ -3,279 +3,137 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
     <title>Fox Pilot</title>
-    <style>
-      * {
-        box-sizing: border-box;
-        margin: 0;
-        padding: 0;
-      }
-
-      body {
-        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-        width: 280px;
-        padding: 16px;
-        background: #1c1b22;
-        color: #fbfbfe;
-      }
-
-      .header {
-        display: flex;
-        align-items: center;
-        gap: 12px;
-        margin-bottom: 16px;
-      }
-
-      .header img {
-        width: 32px;
-        height: 32px;
-      }
-
-      .header h1 {
-        font-size: 16px;
-        font-weight: 600;
-      }
-
-      .status {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        padding: 12px;
-        background: #2b2a33;
-        border-radius: 8px;
-        margin-bottom: 16px;
-      }
-
-      .status-indicator {
-        width: 10px;
-        height: 10px;
-        border-radius: 50%;
-        background: #ff6b6b;
-      }
-
-      .status-indicator.connected {
-        background: #51cf66;
-      }
-
-      .status-text {
-        font-size: 14px;
-      }
-
-      .info {
-        font-size: 12px;
-        color: #9c9ca1;
-        line-height: 1.5;
-      }
-
-      .info code {
-        background: #2b2a33;
-        padding: 2px 6px;
-        border-radius: 4px;
-        font-family: 'SF Mono', Monaco, monospace;
-      }
-
-      .actions {
-        margin-top: 16px;
-        display: flex;
-        gap: 8px;
-      }
-
-      button {
-        flex: 1;
-        padding: 8px 12px;
-        border: none;
-        border-radius: 6px;
-        background: #00ddff;
-        color: #1c1b22;
-        font-size: 13px;
-        font-weight: 500;
-        cursor: pointer;
-        transition: background 0.2s;
-      }
-
-      button:hover {
-        background: #00c8e6;
-      }
-
-      button:active {
-        background: #00b3cc;
-      }
-
-      .setting {
-        margin-top: 16px;
-        padding: 12px;
-        background: #2b2a33;
-        border-radius: 8px;
-      }
-
-      .setting label {
-        display: block;
-        font-size: 13px;
-        font-weight: 500;
-        margin-bottom: 8px;
-      }
-
-      .setting select {
-        width: 100%;
-        padding: 6px 8px;
-        border: 1px solid #52525e;
-        border-radius: 6px;
-        background: #1c1b22;
-        color: #fbfbfe;
-        font-size: 13px;
-      }
-
-      .setting .hint {
-        margin-top: 8px;
-        font-size: 12px;
-        color: #9c9ca1;
-        line-height: 1.5;
-      }
-
-      .setting textarea {
-        width: 100%;
-        min-height: 56px;
-        padding: 6px 8px;
-        border: 1px solid #52525e;
-        border-radius: 6px;
-        background: #1c1b22;
-        color: #fbfbfe;
-        font-family: 'SF Mono', Monaco, monospace;
-        font-size: 12px;
-        resize: vertical;
-      }
-
-      .setting .row {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 8px;
-        margin-top: 8px;
-        font-size: 13px;
-      }
-
-      .setting .row select {
-        width: auto;
-      }
-
-      .setting label.checkbox {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        margin: 12px 0 0;
-        font-weight: 400;
-      }
-
-      .confirmations {
-        margin-bottom: 16px;
-        padding: 12px;
-        background: #3b2a2a;
-        border: 1px solid #d70022;
-        border-radius: 8px;
-      }
-
-      .confirmations[hidden] {
-        display: none;
-      }
-
-      .confirmations h2 {
-        font-size: 13px;
-        margin-bottom: 8px;
-      }
-
-      .confirmation + .confirmation {
-        margin-top: 12px;
-      }
-
-      .confirmation p {
-        font-size: 13px;
-        line-height: 1.4;
-      }
-
-      .confirmation .expires {
-        font-size: 11px;
-        color: #9c9ca1;
-        margin-top: 4px;
-      }
-
-      .confirmation .actions {
-        margin-top: 8px;
-      }
-
-      button.deny {
-        background: #52525e;
-        color: #fbfbfe;
-      }
-
-      button.deny:hover {
-        background: #5b5b66;
-      }
-    </style>
+    <link rel="stylesheet" href="popup.css" />
   </head>
   <body>
-    <div class="header">
-      <img src="../icons/icon-48.png" alt="Fox Pilot" />
-      <h1>Fox Pilot</h1>
-    </div>
+    <header class="header">
+      <img class="header-logo" src="../icons/icon-48.png" alt="" width="32" height="32" />
+      <div class="header-main">
+        <div class="header-title">
+          <h1>Fox Pilot</h1>
+          <span class="pill" id="statusPill" data-state="checking" role="status">
+            <span class="pill-dot" aria-hidden="true"></span>
+            <span id="statusText">Checking…</span>
+          </span>
+        </div>
+        <p class="header-meta">
+          <span>Host <span id="hostVersion">unknown</span></span>
+          <span aria-hidden="true">·</span>
+          <code id="endpoint" title="WebSocket server of the native host">unknown</code>
+        </p>
+      </div>
+    </header>
 
-    <div class="confirmations" id="confirmations" hidden>
-      <h2>Approval needed</h2>
-      <div id="confirmationList"></div>
-    </div>
+    <main class="content">
+      <section class="card approvals" id="approvals" aria-labelledby="approvalsTitle" hidden>
+        <h2 class="approvals-title" id="approvalsTitle">
+          <span class="approvals-icon" aria-hidden="true">!</span>
+          Approval needed
+        </h2>
+        <ul class="approval-list" id="confirmationList"></ul>
+      </section>
 
-    <div class="status">
-      <div class="status-indicator" id="statusIndicator"></div>
-      <span class="status-text" id="statusText">Checking...</span>
-    </div>
+      <section class="section" aria-labelledby="sessionsTitle">
+        <div class="section-head">
+          <h2 class="section-title" id="sessionsTitle" tabindex="-1">Sessions</h2>
+          <span class="count" id="sessionCount" aria-label="0 active sessions">0</span>
+        </div>
+        <ul class="session-list" id="sessionList" hidden></ul>
+        <p class="empty" id="sessionsEmpty">
+          No active session. A session shows here when an agent connects.
+        </p>
+      </section>
 
-    <div class="info">
-      <p>WebSocket server listening on:</p>
-      <p><code>ws://localhost:9222</code></p>
-    </div>
+      <section class="section" aria-labelledby="tabModeTitle">
+        <h2 class="section-title" id="tabModeTitle">Agent tab mode</h2>
+        <div
+          class="segmented"
+          role="radiogroup"
+          aria-labelledby="tabModeTitle"
+          aria-describedby="tabModeHint">
+          <input type="radio" name="tabMode" id="tabModeGroup" value="group" />
+          <label for="tabModeGroup">Group</label>
+          <input type="radio" name="tabMode" id="tabModeWindow" value="window" />
+          <label for="tabModeWindow">Window</label>
+        </div>
+        <p class="hint" id="tabModeHint"></p>
+      </section>
 
-    <div class="setting">
-      <label for="tabModeSelect">Agent tab mode</label>
-      <select id="tabModeSelect">
-        <option value="group">Background tab in a "Fox Pilot" group</option>
-        <option value="window">Separate window</option>
-      </select>
-      <p class="hint" id="tabModeHint"></p>
-    </div>
+      <details class="section security" id="security">
+        <summary class="security-summary">
+          <span class="section-title">Security</span>
+          <span class="summary-state" id="securityState">Off</span>
+          <span class="chevron" aria-hidden="true"></span>
+        </summary>
+        <div class="security-body">
+          <div class="field">
+            <label class="field-label" for="allowedDomainsInput">Allowed domains</label>
+            <textarea
+              id="allowedDomainsInput"
+              rows="3"
+              placeholder="example.com"
+              spellcheck="false"
+              aria-describedby="allowedDomainsHint"></textarea>
+            <p class="hint" id="allowedDomainsHint">
+              One domain per line. Subdomains are included. Empty: all domains. Applies to agent
+              tabs only.
+            </p>
+          </div>
 
-    <div class="setting">
-      <label for="allowedDomainsInput">Allowed domains</label>
-      <textarea id="allowedDomainsInput" placeholder="example.com" spellcheck="false"></textarea>
-      <p class="hint">
-        One domain per line. Subdomains are included. Empty: all domains. Applies to agent tabs
-        only.
+          <div class="switch-row">
+            <label for="contentBoundariesInput">Wrap page content in boundary markers</label>
+            <input type="checkbox" class="switch" role="switch" id="contentBoundariesInput" />
+          </div>
+
+          <div class="policies">
+            <div class="policy-row">
+              <span class="policy-label" id="policyEvaluateLabel">JavaScript (eval)</span>
+              <div
+                class="segmented segmented-small"
+                role="radiogroup"
+                aria-labelledby="policyEvaluateLabel"
+                data-action="evaluate"></div>
+            </div>
+            <div class="policy-row">
+              <span class="policy-label" id="policyUploadLabel">File upload</span>
+              <div
+                class="segmented segmented-small"
+                role="radiogroup"
+                aria-labelledby="policyUploadLabel"
+                data-action="upload"></div>
+            </div>
+            <div class="policy-row">
+              <span class="policy-label" id="policyNewDomainLabel">New domain</span>
+              <div
+                class="segmented segmented-small"
+                role="radiogroup"
+                aria-labelledby="policyNewDomainLabel"
+                data-action="newDomain"></div>
+            </div>
+          </div>
+          <p class="hint">
+            “Ask” shows the request here and in a notification. Without an answer, the request is
+            denied.
+          </p>
+        </div>
+      </details>
+    </main>
+
+    <footer class="footer">
+      <button type="button" class="button button-secondary" id="reconnectBtn">Reconnect</button>
+      <p class="footer-meta">
+        <span id="extensionVersion"></span>
+        <span aria-hidden="true">·</span>
+        <a
+          href="https://github.com/studiometa/fox-pilot#readme"
+          target="_blank"
+          rel="noopener noreferrer"
+          >Documentation</a
+        >
       </p>
-
-      <label class="checkbox">
-        <input type="checkbox" id="contentBoundariesInput" />
-        Wrap page content in boundary markers
-      </label>
-
-      <div class="row">
-        <span>JavaScript (eval)</span>
-        <select id="policyEvaluate" data-action="evaluate"></select>
-      </div>
-      <div class="row">
-        <span>File upload</span>
-        <select id="policyUpload" data-action="upload"></select>
-      </div>
-      <div class="row">
-        <span>New domain</span>
-        <select id="policyNewDomain" data-action="newDomain"></select>
-      </div>
-      <p class="hint">
-        "Ask me" shows the request here and in a notification. Without an answer, the request is
-        denied.
-      </p>
-    </div>
-
-    <div class="actions">
-      <button id="reconnectBtn">Reconnect</button>
-    </div>
+    </footer>
 
     <script src="popup.js"></script>
   </body>
