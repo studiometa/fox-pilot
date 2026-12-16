@@ -2,6 +2,22 @@
 
 All notable changes to this project will be documented in this file. Each pull request adds a fragment in `.changelog/`; the release workflow folds them in here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v0.4.1 - 2026-12-16
+
+### Added
+
+- **Extension**: Publish the extension to addons.mozilla.org on each release, and attach the extension zip and the signed extension (`.xpi`) to the GitHub release ([#18])
+
+### Changed
+
+- **Extension**: Remove the test files from the extension package ([#18])
+
+### Fixed
+
+- **CLI**: Fix `--version` and `-v`, which printed the help instead of the version ([#18])
+
+[#18]: https://github.com/studiometa/fox-pilot/pull/18
+
 ## v0.4.0 - 2026-12-16
 
 ### Added
