@@ -441,10 +441,17 @@ function loadBackground(
   /** Send a runtime message, as the popup (no sender.tab) or a content script */
   const message = (msg: object, sender: object = {}) =>
     new Promise<any>((resolve) => {
+      let answered = false;
       for (const listener of mock.browser.runtime.onMessage.listeners) {
-        listener(msg, sender, resolve);
+        const result = listener(msg, sender, resolve);
+        if (result && typeof result.then === 'function') {
+          answered = true;
+          result.then(resolve);
+        }
       }
-      setTimeout(() => resolve(), 0);
+      if (!answered) {
+        setTimeout(() => resolve(), 0);
+      }
     });
   return { ...mock, context, run, runAs, port, message };
 }
@@ -3122,5 +3129,154 @@ describe('security controls', () => {
         policy: { evaluate: 'allow', upload: 'allow', newDomain: 'allow' },
       });
     });
+  });
+});
+
+describe('popup messages', () => {
+  let env: ReturnType<typeof loadBackground>;
+  const status = () => env.message({ type: 'getStatus' });
+
+  it('lists the active sessions with their agent tab', async () => {
+    env = loadBackground({ storedMode: '' });
+    await env.runAs('docs', 'navigate', { url: 'https://example.com/' });
+    await env.runAs('anonymous:3f9c2a77', 'newTab', { tabMode: 'window', container: 'Work' });
+
+    const { connected, sessions } = await status();
+    const docsTab = (await env.runAs('docs', 'getConfig')).agentTabId;
+    const anonymous = await env.runAs('anonymous:3f9c2a77', 'getConfig');
+
+    expect(connected).toBe(true);
+    expect(sessions).toEqual([
+      {
+        id: 'docs',
+        name: 'docs',
+        anonymous: false,
+        tabMode: 'group',
+        container: null,
+        agentTabId: docsTab,
+        tabTitle: 'Title of https://example.com/',
+        tabUrl: 'https://example.com/',
+        windowId: 1,
+      },
+      {
+        id: 'anonymous:3f9c2a77',
+        name: 'anonymous 3f9c2a',
+        anonymous: true,
+        tabMode: 'window',
+        container: 'Work',
+        agentTabId: anonymous.agentTabId,
+        tabTitle: '',
+        tabUrl: 'about:blank',
+        windowId: anonymous.agentWindowId,
+      },
+    ]);
+  });
+
+  it('lists a session without a tab and leaves out released sessions', async () => {
+    env = loadBackground();
+    await env.runAs('a', 'getConfig');
+    await env.runAs('b', 'newTab');
+    await env.runAs('b', 'releaseSession');
+
+    expect((await status()).sessions).toEqual([
+      expect.objectContaining({ id: 'a', agentTabId: null, tabTitle: null, windowId: null }),
+    ]);
+  });
+
+  it('gives the host version and endpoint, unknown until the host sends them', async () => {
+    env = loadBackground();
+    expect(await status()).toMatchObject({ hostVersion: null, endpoint: null });
+
+    env
+      .port()
+      .onMessage.emit({ type: 'hostInfo', version: '1.2.3', endpoint: 'ws://127.0.0.1:9333' });
+    await Promise.resolve();
+
+    expect(await status()).toMatchObject({ hostVersion: '1.2.3', endpoint: 'ws://127.0.0.1:9333' });
+    // Host info is not a command: no answer
+    expect(env.port().postMessage).not.toHaveBeenCalled();
+
+    env.port().onDisconnect.emit({});
+    expect(await status()).toMatchObject({
+      connected: false,
+      hostVersion: null,
+      endpoint: null,
+    });
+  });
+
+  it('ignores invalid host info', async () => {
+    env = loadBackground();
+    env.port().onMessage.emit({ type: 'hostInfo', version: 3, endpoint: '' });
+    await Promise.resolve();
+
+    expect(await status()).toMatchObject({ hostVersion: null, endpoint: null });
+  });
+
+  it('shows the agent tab of a session and focuses its window', async () => {
+    env = loadBackground();
+    const { tabId } = await env.runAs('a', 'newTab');
+    const { agentWindowId } = await env.runAs('a', 'getConfig');
+
+    expect(await env.message({ type: 'showSessionTab', session: 'a' })).toEqual({ shown: true });
+    expect(env.browser.tabs.update).toHaveBeenCalledWith(tabId, { active: true });
+    expect(env.browser.windows.update).toHaveBeenCalledWith(agentWindowId, { focused: true });
+  });
+
+  it('does not show a tab for an unknown session or a session without a tab', async () => {
+    env = loadBackground();
+    await env.runAs('a', 'getConfig');
+
+    expect(await env.message({ type: 'showSessionTab', session: 'a' })).toEqual({ shown: false });
+    expect(await env.message({ type: 'showSessionTab', session: 'b' })).toEqual({ shown: false });
+    expect(env.browser.tabs.update).not.toHaveBeenCalled();
+  });
+
+  it('releases a session: its tab stays open and is no longer locked', async () => {
+    env = loadBackground();
+    const { tabId } = await env.runAs('a', 'newTab');
+
+    expect(await env.message({ type: 'releaseSession', session: 'a' })).toEqual({
+      released: true,
+    });
+    expect((await status()).sessions).toEqual([]);
+    expect(env.tabs.has(tabId)).toBe(true);
+    await expect(env.runAs('b', 'getUrl', { tabId })).resolves.toBeDefined();
+  });
+
+  it('does not release or create an unknown session', async () => {
+    env = loadBackground();
+
+    expect(await env.message({ type: 'releaseSession', session: 'x' })).toEqual({
+      released: false,
+    });
+    expect((await status()).sessions).toEqual([]);
+  });
+
+  it('connects again to the native host on reconnect, only when disconnected', async () => {
+    env = loadBackground();
+    expect(await env.message({ type: 'reconnect' })).toEqual({ connected: true });
+    expect(env.browser.runtime.connectNative).toHaveBeenCalledTimes(1);
+
+    env.port().onDisconnect.emit({});
+    expect(await env.message({ type: 'reconnect' })).toEqual({ connected: true });
+    expect(env.browser.runtime.connectNative).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not answer content scripts', async () => {
+    env = loadBackground();
+    const { tabId } = await env.runAs('a', 'newTab');
+    const sender = { tab: { id: 1 } };
+
+    expect(await env.message({ type: 'getStatus' }, sender)).toBeUndefined();
+    expect(await env.message({ type: 'showSessionTab', session: 'a' }, sender)).toBeUndefined();
+    expect(await env.message({ type: 'releaseSession', session: 'a' }, sender)).toBeUndefined();
+    expect(await env.message({ type: 'reconnect' }, sender)).toBeUndefined();
+    expect(env.browser.tabs.update).not.toHaveBeenCalledWith(tabId, { active: true });
+    expect((await status()).sessions).toHaveLength(1);
+  });
+
+  it('ignores unknown messages', async () => {
+    env = loadBackground();
+    expect(await env.message({ type: 'toString' })).toBeUndefined();
   });
 });
