@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
   applySecurityFlags,
+  getBuiltinCommand,
   parseActionOptions,
   parseArgs,
   parseGlobalOptions,
@@ -141,6 +142,25 @@ describe('parseArgs', () => {
       expect(result.args).toEqual(['click', '@e42']);
       expect(result.flags).toEqual({});
     });
+  });
+});
+
+describe('getBuiltinCommand', () => {
+  it('runs the version command for --version and -v', () => {
+    expect(getBuiltinCommand(undefined, parseArgs(['--version']).flags)).toBe('version');
+    expect(getBuiltinCommand(undefined, parseArgs(['-v']).flags)).toBe('version');
+    expect(getBuiltinCommand('version', {})).toBe('version');
+  });
+
+  it('runs the help command for help, --help, -h or no command', () => {
+    expect(getBuiltinCommand(undefined, {})).toBe('help');
+    expect(getBuiltinCommand('help', {})).toBe('help');
+    expect(getBuiltinCommand(undefined, parseArgs(['--help']).flags)).toBe('help');
+    expect(getBuiltinCommand('open', parseArgs(['-h']).flags)).toBe('help');
+  });
+
+  it('runs no built-in command for a browser command', () => {
+    expect(getBuiltinCommand('open', {})).toBeUndefined();
   });
 });
 

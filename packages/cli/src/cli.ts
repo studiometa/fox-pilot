@@ -34,7 +34,7 @@ if (nodeVersion < MIN_NODE_VERSION) {
 // Imports
 // =============================================================================
 
-import { parseArgs, parseGlobalOptions, applySecurityFlags } from './args.ts';
+import { parseArgs, parseGlobalOptions, applySecurityFlags, getBuiltinCommand } from './args.ts';
 import { commands } from './commands/index.ts';
 import { configureClient, disconnect } from './client.ts';
 import { getDefaultSessionName, resolveSessionName } from './session.ts';
@@ -64,17 +64,14 @@ async function main(): Promise<void> {
     error(err instanceof Error ? err.message : 'Invalid options');
   }
 
-  if (!command || command === 'help' || flags.help) {
-    await commands.help?.([], {});
+  const builtin = getBuiltinCommand(command, flags);
+  if (builtin) {
+    await commands[builtin]?.([], {});
     process.exit(0);
   }
 
-  if (command === 'version' || flags.version) {
-    await commands.version?.([], {});
-    process.exit(0);
-  }
-
-  const handler = commands[command];
+  // getBuiltinCommand() runs help when there is no command
+  const handler = command ? commands[command] : undefined;
   if (!handler) {
     error(`Unknown command: ${command}. Run 'fox-pilot help' for usage.`);
   }
