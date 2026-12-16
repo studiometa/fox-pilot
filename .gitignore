@@ -5,6 +5,10 @@ node_modules/
 dist/
 *.zip
 
+# web-ext (extension build and AMO submission)
+web-ext-artifacts/
+.amo-upload-uuid
+
 # OS files
 .DS_Store
 Thumbs.db
