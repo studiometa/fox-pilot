@@ -10,6 +10,18 @@ const NATIVE_HOST_NAME = 'fox_pilot';
 let nativePort = null;
 let isConnected = false;
 
+/**
+ * Version and WebSocket address of the native host, sent by the host when it
+ * starts (hostInfo message). Null with an older native host, which does not
+ * send them.
+ * @type {{ version: string | null, endpoint: string | null } | null}
+ */
+let hostInfo = null;
+
+/** Timer of the next connection attempt after a disconnection */
+let reconnectTimer = null;
+const RECONNECT_DELAY_MS = 5000;
+
 // ============================================================================
 // Agent Tab State
 // ============================================================================
@@ -60,6 +72,8 @@ const ANONYMOUS_SESSION_PREFIX = 'anonymous:';
  *   ("window" mode)
  * @property {number | null} groupId - ID of the agent tab group of the session
  *   ("group" mode)
+ * @property {'window' | 'group' | null} tabMode - Mode of the last agent tab
+ *   that the session created
  * @property {Promise<browser.tabs.Tab> | null} tabPromise - Pending agent tab
  *   creation, so that parallel commands share one tab
  */
@@ -150,21 +164,47 @@ function connectToNativeHost() {
       }
       isConnected = false;
       nativePort = null;
+      hostInfo = null;
       releaseAllSessions();
 
       // The native host ended, so all its sessions ended too
       removeAllTemporaryContainers();
 
       // Attempt reconnection after delay
-      setTimeout(connectToNativeHost, 5000);
+      scheduleReconnect();
     });
 
     isConnected = true;
     console.log('[Fox Pilot] Connected to native host');
   } catch (error) {
     console.error('[Fox Pilot] Failed to connect to native host:', error);
-    setTimeout(connectToNativeHost, 5000);
+    scheduleReconnect();
   }
+}
+
+/**
+ * Connect to the native host again after a delay
+ */
+function scheduleReconnect() {
+  clearTimeout(reconnectTimer);
+  reconnectTimer = setTimeout(() => {
+    reconnectTimer = null;
+    connectToNativeHost();
+  }, RECONNECT_DELAY_MS);
+}
+
+/**
+ * Connect to the native host now, when it is not connected (Reconnect button
+ * of the popup)
+ * @returns {{ connected: boolean }}
+ */
+function reconnectNow() {
+  if (!isConnected) {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+    connectToNativeHost();
+  }
+  return { connected: isConnected };
 }
 
 /**
@@ -172,6 +212,13 @@ function connectToNativeHost() {
  * @param {object} message
  */
 async function handleNativeMessage(message) {
+  // Information about the native host, sent once when it starts. It is not a
+  // command, so it gets no answer.
+  if (message && message.type === 'hostInfo') {
+    hostInfo = parseHostInfo(message);
+    return;
+  }
+
   const { id, method, params = {}, session } = message;
 
   try {
@@ -187,6 +234,18 @@ async function handleNativeMessage(message) {
       },
     });
   }
+}
+
+/**
+ * Read the information that the native host sends about itself
+ * @param {{ version?: unknown, endpoint?: unknown }} message
+ * @returns {{ version: string | null, endpoint: string | null }}
+ */
+function parseHostInfo({ version, endpoint }) {
+  return {
+    version: typeof version === 'string' && version ? version : null,
+    endpoint: typeof endpoint === 'string' && endpoint ? endpoint : null,
+  };
 }
 
 /**
@@ -1741,6 +1800,7 @@ function getSession(sessionId) {
       active: true,
       windowId: null,
       groupId: null,
+      tabMode: null,
       tabPromise: null,
     };
     sessions.set(id, session);
@@ -1764,10 +1824,19 @@ function isAnonymousSession(session) {
  * @returns {string}
  */
 function getAgentTitle(session) {
-  const name = isAnonymousSession(session)
+  return `${AGENT_TITLE} · ${getSessionName(session)}`;
+}
+
+/**
+ * Get the name of a session for the user. An anonymous session shows the
+ * start of its ID.
+ * @param {Session} session
+ * @returns {string}
+ */
+function getSessionName(session) {
+  return isAnonymousSession(session)
     ? `anonymous ${session.id.slice(ANONYMOUS_SESSION_PREFIX.length, ANONYMOUS_SESSION_PREFIX.length + 6)}`
     : session.id;
-  return `${AGENT_TITLE} · ${name}`;
 }
 
 /**
@@ -1954,6 +2023,7 @@ async function createAgentTab(session, mode, url, cookieStoreId) {
       : await createTabInAgentWindow(session, tabUrl, cookieStoreId);
   session.tabId = tab.id;
   session.tabGone = false;
+  session.tabMode = mode;
 
   return tab;
 }
@@ -2387,26 +2457,128 @@ browser.runtime.onMessage.addListener((message, sender) => {
   }
 });
 
-// Listen for messages from popup
-browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (message.type === 'getStatus') {
-    const activeSessions = [...sessions.values()].filter((session) => session.active);
-    sendResponse({ connected: isConnected, sessions: activeSessions.length });
-  }
+// ============================================================================
+// Popup
+// ============================================================================
 
-  // Only extension pages (the popup) can see and answer confirmations.
-  // Content scripts send messages with `sender.tab`.
-  if (sender && sender.tab) {
+/**
+ * Describe the active sessions for the popup
+ * @returns {Promise<object[]>}
+ */
+function describeSessions() {
+  const active = [...sessions.values()].filter((session) => session.active);
+  return Promise.all(active.map((session) => describeSession(session)));
+}
+
+/**
+ * Describe a session and its agent tab for the popup
+ * @param {Session} session
+ * @returns {Promise<object>}
+ */
+async function describeSession(session) {
+  const tab =
+    session.tabId === null ? null : await browser.tabs.get(session.tabId).catch(() => null);
+  return {
+    id: session.id,
+    name: getSessionName(session),
+    anonymous: isAnonymousSession(session),
+    tabMode: session.tabMode || (session.windowId === null ? 'group' : 'window'),
+    container: tab ? await getContainerName(tab.cookieStoreId) : null,
+    agentTabId: tab ? tab.id : null,
+    tabTitle: tab ? tab.title || '' : null,
+    tabUrl: tab ? tab.url || '' : null,
+    windowId: tab ? tab.windowId : null,
+  };
+}
+
+/**
+ * Get the name of the container of a tab, null for no container
+ * @param {string} [cookieStoreId]
+ * @returns {Promise<string | null>}
+ */
+async function getContainerName(cookieStoreId) {
+  const api = browser.contextualIdentities;
+  if (!cookieStoreId || cookieStoreId === DEFAULT_COOKIE_STORE_ID || !api) {
+    return null;
+  }
+  try {
+    const identity = await api.get(cookieStoreId);
+    return identity.name;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Show the agent tab of a session: activate the tab and focus its window
+ * @param {string} sessionId
+ * @returns {Promise<{ shown: boolean }>}
+ */
+async function showSessionTab(sessionId) {
+  const session = sessions.get(sessionId);
+  if (!session || !session.active || session.tabId === null) {
+    return { shown: false };
+  }
+  try {
+    const tab = await browser.tabs.update(session.tabId, { active: true });
+    await browser.windows.update(tab.windowId, { focused: true });
+    return { shown: true };
+  } catch (error) {
+    console.warn('[Fox Pilot] Cannot show the agent tab:', error);
+    return { shown: false };
+  }
+}
+
+/**
+ * Release a session from the popup, as the releaseSession command does: its
+ * tab stays open and is no longer locked. The next command of the session
+ * makes it active again.
+ * @param {string} sessionId
+ * @returns {Promise<{ released: boolean }>}
+ */
+async function releaseSessionFromPopup(sessionId) {
+  const session = sessions.get(sessionId);
+  if (!session || !session.active) {
+    return { released: false };
+  }
+  await releaseSession({ session: session.id });
+  return { released: true };
+}
+
+/**
+ * Messages of the popup, by type
+ * @type {Record<string, (message: object) => unknown>}
+ */
+const popupMessages = {
+  getStatus: async () => ({
+    connected: isConnected,
+    sessions: await describeSessions(),
+    hostVersion: hostInfo ? hostInfo.version : null,
+    endpoint: hostInfo ? hostInfo.endpoint : null,
+  }),
+  getConfirmations: () => ({ confirmations: listConfirmations() }),
+  resolveConfirmation: (message) => ({
+    resolved: resolveConfirmation(message.id, message.allowed === true),
+  }),
+  reconnect: () => reconnectNow(),
+  showSessionTab: (message) => showSessionTab(message.session),
+  releaseSession: (message) => releaseSessionFromPopup(message.session),
+};
+
+// Listen for messages from popup
+browser.runtime.onMessage.addListener((message, sender) => {
+  // Only extension pages (the popup) can see the sessions and the
+  // confirmations, and act on them. Content scripts send messages with
+  // `sender.tab`.
+  if (!message || (sender && sender.tab)) {
     return;
   }
 
-  if (message.type === 'getConfirmations') {
-    sendResponse({ confirmations: listConfirmations() });
+  const handler = Object.hasOwn(popupMessages, message.type) ? popupMessages[message.type] : null;
+  if (!handler) {
+    return;
   }
-
-  if (message.type === 'resolveConfirmation') {
-    sendResponse({ resolved: resolveConfirmation(message.id, message.allowed === true) });
-  }
+  return Promise.resolve(handler(message));
 });
 
 console.log('[Fox Pilot] Extension loaded');
