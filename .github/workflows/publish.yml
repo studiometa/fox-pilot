@@ -113,6 +113,59 @@ jobs:
           name: native-host-${{ matrix.target }}
           path: packages/native-host-${{ matrix.target }}/bin/fox-pilot-host
 
+  # Submits the extension of the release tag to addons.mozilla.org (listed
+  # channel): AMO reviews it, then updates the extension for its users. Also
+  # attaches the unsigned extension zip to the GitHub release. "Re-run failed
+  # jobs" is safe: the upload replaces the zip, and the sign step passes when
+  # AMO already has the version.
+  publish-extension:
+    name: Publish extension to AMO
+    needs: release
+    if: needs.release.outputs.version != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        # web-ext-config.mjs sets the source directory, the artifacts
+        # directory and the files to leave out (tests).
+        working-directory: packages/extension
+    env:
+      WEB_EXT: web-ext@10.10.0
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: refs/tags/${{ needs.release.outputs.version }}
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+
+      - name: Build extension
+        run: npx --yes "$WEB_EXT" build --no-config-discovery --config web-ext-config.mjs --overwrite-dest --filename 'fox-pilot-extension-{version}.zip'
+
+      - name: Attach extension to the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.release.outputs.version }}
+        run: gh release upload "$VERSION" web-ext-artifacts/*.zip --clobber
+
+      # --approval-timeout 0: submit and do not wait for the AMO review.
+      - name: Submit extension to AMO
+        env:
+          WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
+          WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: |
+          set +e
+          npx --yes "$WEB_EXT" sign --no-config-discovery --config web-ext-config.mjs --channel listed --approval-timeout 0 2>&1 | tee sign.log
+          status=${PIPESTATUS[0]}
+          set -e
+          if [[ $status -ne 0 ]] && grep -q 'already exists' sign.log; then
+            echo "AMO already has this version: skipped."
+            exit 0
+          fi
+          exit "$status"
+
   # "Re-run failed jobs" on this job publishes what a failed run left: the
   # publish step skips a version that npm already has.
   publish:
