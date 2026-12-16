@@ -46,7 +46,8 @@ interface MockContainer {
 function createBrowser({
   withGroups = true,
   withContainers = true,
-  storedMode,
+  // Most tests check the window mode; pass an empty string for the default
+  storedMode = 'window',
   containers: initialContainers = [],
   storedTemporaryContainers,
   security,
@@ -451,7 +452,7 @@ function loadBackground(
 describe('background agent tab', () => {
   let env: ReturnType<typeof loadBackground>;
 
-  describe('window mode (default)', () => {
+  describe('window mode', () => {
     beforeEach(() => {
       env = loadBackground();
     });
@@ -580,6 +581,17 @@ describe('background agent tab', () => {
   });
 
   describe('group mode', () => {
+    it('is the default mode when no mode is stored', async () => {
+      env = loadBackground({ storedMode: '' });
+
+      await env.run('navigate', { url: 'https://example.com' });
+
+      expect(env.browser.windows.create).not.toHaveBeenCalled();
+      const config = await env.run('getConfig');
+      expect(config.tabMode).toBe('group');
+      expect(config.defaultTabMode).toBe('group');
+    });
+
     it('opens a background tab in the user window, in a "Fox Pilot · <session>" group', async () => {
       env = loadBackground({ storedMode: 'group' });
 
