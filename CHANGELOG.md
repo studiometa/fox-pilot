@@ -2,6 +2,25 @@
 
 All notable changes to this project will be documented in this file. Each pull request adds a fragment in `.changelog/`; the release workflow folds them in here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v0.4.2 - 2026-12-16
+
+### Added
+
+- **Extension**: List the active sessions in the popup, with buttons to show the agent tab and to release the session ([#20])
+- **Extension**: Show the version and the WebSocket address of the native host in the popup ([#20])
+- **Native host**: Send the host version and the WebSocket address to the extension when the host starts ([#20])
+
+### Changed
+
+- **Extension**: Open agent tabs in a background tab group by default (`group` mode); the `window` mode can bring Firefox to the front on macOS. A mode saved in the popup does not change
+- **Extension**: Redesign the popup, with light and dark themes and keyboard navigation ([#20])
+
+### Fixed
+
+- **Extension**: Fix the Reconnect button of the popup, which did nothing ([#20])
+
+[#20]: https://github.com/studiometa/fox-pilot/pull/20
+
 ## v0.4.1 - 2026-12-16
 
 ### Added
