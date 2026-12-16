@@ -115,8 +115,10 @@ jobs:
 
   # Submits the extension of the release tag to addons.mozilla.org (listed
   # channel): AMO reviews it, then updates the extension for its users. Also
-  # attaches the unsigned extension zip to the GitHub release. "Re-run failed
-  # jobs" is safe: the upload replaces the zip, and the sign step passes when
+  # attaches the unsigned extension zip to the GitHub release, and the signed
+  # extension (.xpi) when AMO approves it within 15 minutes; otherwise the
+  # attach-signed-extension.yml workflow attaches it later. "Re-run failed
+  # jobs" is safe: the uploads replace the files, and the sign step passes when
   # AMO already has the version.
   publish-extension:
     name: Publish extension to AMO
@@ -150,21 +152,39 @@ jobs:
           VERSION: ${{ needs.release.outputs.version }}
         run: gh release upload "$VERSION" web-ext-artifacts/*.zip --clobber
 
-      # --approval-timeout 0: submit and do not wait for the AMO review.
+      # Waits 15 minutes (900000 ms) for the AMO review: when AMO approves the
+      # version in time, web-ext downloads the signed .xpi to web-ext-artifacts/.
       - name: Submit extension to AMO
         env:
           WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
           WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
         run: |
           set +e
-          npx --yes "$WEB_EXT" sign --no-config-discovery --config web-ext-config.mjs --channel listed --approval-timeout 0 2>&1 | tee sign.log
+          npx --yes "$WEB_EXT" sign --no-config-discovery --config web-ext-config.mjs --channel listed --approval-timeout 900000 2>&1 | tee sign.log
           status=${PIPESTATUS[0]}
           set -e
           if [[ $status -ne 0 ]] && grep -q 'already exists' sign.log; then
             echo "AMO already has this version: skipped."
             exit 0
           fi
+          if [[ $status -ne 0 ]] && grep -q 'Approval: timeout exceeded' sign.log; then
+            echo "AMO has not approved the version yet: the attach-signed-extension workflow attaches the signed XPI later."
+            exit 0
+          fi
           exit "$status"
+
+      - name: Attach signed extension to the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.release.outputs.version }}
+        run: |
+          shopt -s nullglob
+          xpi=(web-ext-artifacts/*.xpi)
+          if [[ ${#xpi[@]} -eq 0 ]]; then
+            echo "No signed XPI yet: the attach-signed-extension workflow attaches it later."
+            exit 0
+          fi
+          gh release upload "$VERSION" "${xpi[@]}" --clobber
 
   # "Re-run failed jobs" on this job publishes what a failed run left: the
   # publish step skips a version that npm already has.

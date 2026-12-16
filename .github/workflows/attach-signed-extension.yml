@@ -1,0 +1,66 @@
+name: Attach signed extension
+
+# AMO signs a listed version only after its review, which can take from minutes
+# to days. The Release workflow waits for it for 15 minutes only: this workflow
+# attaches the signed extension (.xpi) to the GitHub release when AMO has
+# approved the version later. It stops when the release already has an .xpi,
+# or when AMO has not approved the version yet.
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version (release tag) to attach the signed extension to. Default: the latest release'
+        type: string
+        default: ''
+
+concurrency:
+  group: attach-signed-extension
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  attach:
+    name: Attach signed extension
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+
+      - name: Find the release
+        id: release
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          version="${INPUT_VERSION:-$(gh release view --json tagName --jq .tagName)}"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          assets="$(gh release view "$version" --json assets --jq '.assets[].name')"
+          if grep -q '\.xpi$' <<< "$assets"; then
+            echo "The $version release already has a signed extension: nothing to do."
+            echo "attached=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "attached=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Download the signed extension from AMO
+        id: download
+        if: steps.release.outputs.attached == 'false'
+        env:
+          AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+          AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+          VERSION: ${{ steps.release.outputs.version }}
+        run: node scripts/download-signed-extension.js "$VERSION" "fox_pilot-$VERSION.xpi"
+
+      - name: Attach the signed extension to the release
+        if: steps.download.outputs.signed == 'true'
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+        run: gh release upload "$VERSION" "fox_pilot-$VERSION.xpi" --clobber
