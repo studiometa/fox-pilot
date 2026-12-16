@@ -20,6 +20,7 @@ import {
 import { getRequestTimeout } from './timeout.ts';
 import { isValidToken } from './auth.ts';
 import { formatServerUrl, getExposureWarning, getListenOptions } from './listen.ts';
+import { createHostInfoMessage } from './host-info.ts';
 
 // FOX_PILOT_BIND and FOX_PILOT_PORT (default: 127.0.0.1:9222)
 const LISTEN = getListenOptions();
@@ -430,6 +431,11 @@ function broadcastToClients(message: ExtensionResponse): void {
 
 // Start reading from stdin
 readNativeMessages();
+
+// Tell the extension the version of the host and the address of its server,
+// for the popup. An older extension answers with an error, which the host
+// ignores (the answer has no ID).
+sendToExtension(createHostInfoMessage(LISTEN));
 
 console.error(`[Native Host] WebSocket server listening on ${formatServerUrl(LISTEN)}`);
 const exposureWarning = getExposureWarning(LISTEN);
