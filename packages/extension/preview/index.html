@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Fox Pilot popup preview</title>
+    <link rel="stylesheet" href="preview.css" />
+  </head>
+  <body>
+    <header class="page-header">
+      <h1>Fox Pilot popup preview</h1>
+      <p>
+        The extension popup (<code>packages/extension/src/popup/</code>) in several scenarios, in
+        the light and the dark theme. A mock of the WebExtension API (<code>mock.js</code>) replaces
+        the background script, so the controls work: the log under each scenario shows what the
+        popup sends. This page is not part of the extension package.
+      </p>
+      <p>
+        Serve the repository root with a static HTTP server and open
+        <code>/packages/extension/preview/</code>.
+      </p>
+    </header>
+    <main id="scenarios" class="scenarios"></main>
+    <template id="scenarioTemplate">
+      <section class="scenario">
+        <div class="scenario-head">
+          <div>
+            <h2 class="scenario-title"></h2>
+            <p class="scenario-description"></p>
+          </div>
+          <button type="button" class="scenario-reset">Reset</button>
+        </div>
+        <div class="frames"></div>
+        <details class="log">
+          <summary>Log (<span class="log-count">0</span>)</summary>
+          <ol class="log-list"></ol>
+        </details>
+      </section>
+    </template>
+    <script src="preview.js"></script>
+  </body>
+</html>

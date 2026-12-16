@@ -76,6 +76,10 @@ npm run install-host
 # 1. Go to about:debugging#/runtime/this-firefox
 # 2. Load packages/extension/src/manifest.json
 
+# Preview the popup in a normal browser (mock of the WebExtension API, not shipped)
+python3 -m http.server 8000 --bind 127.0.0.1
+# then open http://127.0.0.1:8000/packages/extension/preview/
+
 # Build client and CLI (required before publishing)
 npm run build
 
