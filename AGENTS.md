@@ -127,11 +127,15 @@ Before you push, run `npm run lint && npm run format:check && npm run typecheck 
 
 ## Releases
 
-- Each merge into `main` releases with the `Release` workflow (`.github/workflows/publish.yml`): after the tests, the `weareikko/changelog` action folds `.changelog/` into `CHANGELOG.md`, sets the version with `npm version --workspaces --include-workspace-root` (the `postversion` script, `scripts/version-sync.js`, syncs the native host platform packages, the extension manifest and the `@fox-pilot/*` dependency ranges), commits `Release <version>`, tags (no `v` prefix), pushes and creates the GitHub release. Then it builds the native host binaries from the tag and publishes the packages to npm. Without a fragment, nothing is released
+- Each merge into `main` releases with the `Release` workflow (`.github/workflows/publish.yml`): after the tests, the `weareikko/changelog` action folds `.changelog/` into `CHANGELOG.md`, sets the version with `npm version --workspaces --include-workspace-root` (the `postversion` script, `scripts/version-sync.js`, syncs the native host platform packages, the extension manifest and the `@fox-pilot/*` dependency ranges), commits `Release <version>`, tags (no `v` prefix), pushes and creates the GitHub release. Then it builds the native host binaries from the tag and publishes the packages to npm, and publishes the extension to AMO. Without a fragment, nothing is released
 - The version follows the fragments: on 0.x, a breaking entry gives a minor version and any other entry a patch version (from 1.0.0: breaking → major, `Added` → minor, other → patch)
 - Force a bump with a manual run: `gh workflow run publish.yml -f version=minor` (or `patch` / `major`)
 - Prereleases: add `.changelog/prerelease` with one identifier (`alpha`, `beta` or `rc`); remove it to release the stable version. A prerelease goes to the `next` npm dist-tag
 - npm trusted publishing (OIDC, no npm token) is bound to `publish.yml`: keep the release and publish jobs in that file. After a failed publish, use "Re-run failed jobs": the publish step skips the versions that npm already has
+- The `Publish extension to AMO` job submits the extension of the tag to [addons.mozilla.org](https://addons.mozilla.org/firefox/addon/fox-pilot/) on the listed channel with `web-ext sign`, and attaches the unsigned zip to the GitHub release. It needs the `AMO_JWT_ISSUER` and `AMO_JWT_SECRET` repository secrets (the JWT issuer and secret of an AMO API key, from https://addons.mozilla.org/developers/addon/api/key/). Never write their values in the repository, in logs or in issues
+- The job does not wait for the AMO review: users get the new version only after Mozilla approves it, which can take from minutes to days. "Re-run failed jobs" is safe: the job passes when AMO already has the version
+- `packages/extension/web-ext-config.mjs` sets the source directory and leaves the test files out of the package. Build the zip by hand with `npx web-ext build` in `packages/extension` (output in `packages/extension/web-ext-artifacts/`)
+- To submit a version to AMO by hand, run in `packages/extension`, with the API key in the environment: `WEB_EXT_API_KEY=<JWT issuer> WEB_EXT_API_SECRET=<JWT secret> npx web-ext sign --channel listed --approval-timeout 0`
 
 ## Ship several changes in one release
 
