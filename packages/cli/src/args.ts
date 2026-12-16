@@ -120,6 +120,29 @@ export function parseArgs(argv: string[]): ParsedArgs {
 }
 
 /**
+ * The built-in command to run instead of a browser command: `help` for
+ * `help`, `--help`/`-h` or no command, `version` for `version` or
+ * `--version`/`-v`.
+ *
+ * @param command - The first positional argument
+ * @param flags - Parsed flags
+ */
+export function getBuiltinCommand(
+  command: string | undefined,
+  flags: Flags,
+): 'help' | 'version' | undefined {
+  if (command === 'help' || flags.help) {
+    return 'help';
+  }
+
+  if (command === 'version' || flags.version) {
+    return 'version';
+  }
+
+  return command ? undefined : 'help';
+}
+
+/**
  * Read the options that apply to all commands (--endpoint, --token,
  * --tab-mode, --tab-id, --container, --frame)
  *
