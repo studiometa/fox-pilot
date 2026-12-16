@@ -9,7 +9,7 @@ const tabModeSelect = document.querySelector('#tabModeSelect');
 const tabModeHint = document.querySelector('#tabModeHint');
 
 const TAB_MODE_STORAGE_KEY = 'agentTabMode';
-const DEFAULT_TAB_MODE = 'window';
+const DEFAULT_TAB_MODE = 'group';
 const TAB_MODE_HINTS = {
   window: 'The agent works in its own window, without focus.',
   group: 'The agent works in background tabs of your current window.',

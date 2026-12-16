@@ -10,8 +10,8 @@
  * const client = new FoxPilotClient();
  * await client.connect();
  *
- * // The agent works in its own tab: a separate window (default) or a
- * // background tab in a "Fox Pilot · <session>" tab group (`tabMode: 'group'`)
+ * // The agent works in its own tab: a background tab in a "Fox Pilot · <session>"
+ * // tab group (default) or a separate window (`tabMode: 'window'`)
  * await client.navigate('https://example.com');
  * await client.click('#button');
  * const { text } = await client.getText('.content');

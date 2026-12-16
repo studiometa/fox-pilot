@@ -22,7 +22,7 @@ let isConnected = false;
  *   window, inside a "Fox Pilot · <session>" tab group, one group per session.
  */
 const TAB_MODES = ['window', 'group'];
-const DEFAULT_TAB_MODE = 'window';
+const DEFAULT_TAB_MODE = 'group';
 const TAB_MODE_STORAGE_KEY = 'agentTabMode';
 const AGENT_TITLE = 'Fox Pilot';
 const AGENT_GROUP_COLOR = 'orange';

@@ -174,7 +174,7 @@ fox-pilot open example.com --tab-mode group  # Agent tab in a "Fox Pilot · <ses
 fox-pilot get title --tab-id 42    # Run one command in another tab
 ```
 
-Tab modes (`--tab-mode`, default from the extension popup): `window` opens the agent tab in a separate unfocused window, one window per session; `group` opens it as a background tab in a "Fox Pilot · <session>" tab group of the user's window, one group per session.
+Tab modes (`--tab-mode`, default from the extension popup, `group` unless the user changed it): `window` opens the agent tab in a separate unfocused window, one window per session; `group` opens it as a background tab in a "Fox Pilot · <session>" tab group of the user's window, one group per session.
 
 ### Sessions
 

@@ -67,10 +67,10 @@ The agent does not use the tab that you look at. The extension opens a tab for t
 
 There are two tab modes:
 
-| Mode               | Description                                                                                                                                                                                                        |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `window` (default) | The agent tab opens in a separate window, without focus. Each session has its own agent window, and the window title starts with "Fox Pilot · <session>". Later agent tabs of the session open in the same window. |
-| `group`            | The agent tab opens as a background tab in your current window, in a tab group named "Fox Pilot · <session>", one group per session.                                                                               |
+| Mode              | Description                                                                                                                                                                                                        |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `window`          | The agent tab opens in a separate window, without focus. Each session has its own agent window, and the window title starts with "Fox Pilot · <session>". Later agent tabs of the session open in the same window. |
+| `group` (default) | The agent tab opens as a background tab in your current window, in a tab group named "Fox Pilot · <session>", one group per session.                                                                               |
 
 Set the default mode in the extension popup. Override it for one session with the `tabMode` option or with `setTabMode()`. The mode applies when the extension creates an agent tab. If you close the agent tab or its window, commands fail with `TAB_GONE` until `navigate()` or `newTab()` opens a new agent tab.
 

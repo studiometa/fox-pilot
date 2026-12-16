@@ -150,7 +150,7 @@ OPTIONS:
                                 (default: $FOX_PILOT_URL or ws://localhost:9222)
   --token <token>               Authentication token (prefer $FOX_PILOT_TOKEN:
                                 other users can see command-line arguments)
-  --tab-mode <window|group>     Where to open the agent tab (default: popup setting)
+  --tab-mode <group|window>     Where to open the agent tab (default: popup setting, group)
                                   window: separate window without focus
                                   group:  background tab in a "Fox Pilot · <session>" group
   --tab-id <id>                 Run the command in this tab, not the agent tab
